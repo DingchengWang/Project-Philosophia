@@ -1,0 +1,59 @@
+/* Keep the sticky preview flush with the footer, with no rows visible below it. */
+#find3-search-form .sheet-body{padding-block-end:0}
+.find3-panel{min-width:0;margin:0;padding-block-end:14px;overflow-wrap:anywhere}
+#find3-selected{font-size:.85rem;color:#486157;font-variant-numeric:tabular-nums}
+#find3-search-form .sheet-footer button,.find3-panel>button{min-height:44px}
+.find3-panel>button{width:100%;margin-block-start:10px}
+.find3-tools,.find3-bar,.find3-sticky{display:flex;align-items:center;gap:8px;min-width:0}
+.find3-tools input[type=search]{flex:1 1 0;min-height:46px;font-size:1rem;text-overflow:ellipsis}
+.find3-tools button,.find3-bar button,.find3-sticky button{min-height:44px;max-width:100%}
+.find3-bar,.find3-sticky{flex-wrap:wrap;margin-block:10px}
+.find3-push{margin-inline-start:auto}
+.find3-info{font-size:.84rem;color:#486157;margin-block:12px 8px;line-height:1.6;font-variant-numeric:tabular-nums}
+
+.find3-filters,.find3-bulk{margin-block:12px;border:1px solid var(--edge);background:var(--soft);border-radius:13px;padding-inline:13px}
+.find3-bulk{--find3-cream:#fcfbf6;background:var(--find3-cream);border-color:#e8e5d7}
+.find3-filters>summary,.find3-bulk>summary{cursor:pointer;min-height:44px;padding-block:11px;color:var(--deep);font-size:.91rem;font-weight:600;touch-action:manipulation}
+.find3-filters>summary::marker,.find3-bulk>summary::marker{color:var(--pine)}
+.find3-grid .help{margin:0}
+.find3-bulk>.help{margin:0 0 10px}
+.find3-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:12px;align-items:end;padding-block:3px 14px}
+.find3-grid>label{min-width:0}
+.find3-grid .field{gap:5px}
+.find3-grid :is(select,textarea,input:not([type=checkbox],[type=radio])){min-height:44px}
+.find3-grid select{text-overflow:ellipsis}
+.find3-grid>.find3-wide,.find3-grid>label:has(textarea){grid-column:1/-1}
+
+.find3-row{display:flex;align-items:stretch;min-width:0;border-block-end:1px solid var(--line);padding-block:3px}
+.find3-row:has(.find3-check :checked){background:var(--tint);border-radius:10px;border-color:transparent}
+.find3-check{flex:0 0 44px;min-height:44px;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
+.find3-check input[type=checkbox]{width:19px;height:19px;margin:0;padding:0;accent-color:var(--pine)}
+.find3-open{flex:1;min-height:48px;border-radius:9px;padding:9px 10px;flex-direction:column;align-items:stretch;text-align:start;gap:3px;font-size:.94rem}
+.find3-open small,.find3-delta small{font-size:.79rem;line-height:1.55;color:#506659;font-variant-numeric:tabular-nums}
+.find3-snippet{color:#43564e;font-size:.86rem;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.find3-preview{font-size:.9rem;container:find3-preview / inline-size}
+.find3-preview>strong{display:block;color:var(--deep);padding-block:4px 8px}
+.find3-preview:focus-visible>strong{outline:2px solid var(--pine);outline-offset:1px;border-radius:5px}
+.find3-delta{display:grid;gap:3px;grid-template-columns:minmax(0,1fr);padding-block:10px;border-top:1px solid var(--edge)}
+.find3-delta small{white-space:pre-wrap}
+.find3-sticky{position:sticky;bottom:0;z-index:1;justify-content:flex-end;padding-block:9px;background:var(--find3-cream,var(--paper));border-top:1px solid var(--line);margin-bottom:0}
+.find3-panel :is(button,input,textarea,select,summary):focus-visible,#find3-search-form .sheet-footer button:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.find3-panel .find3-open:focus-visible{outline-offset:-2px}
+.keyboard .find3-sticky{position:static}
+
+@container device (max-width:720px){
+  .find3-filters,.find3-bulk{padding-inline:10px}
+  .find3-grid{gap:10px}
+  .find3-grid :is(input,select,textarea){font-size:1rem}
+  .find3-bar,.find3-sticky{gap:6px}
+  .find3-bar button,.find3-sticky button{padding-inline:10px}
+}
+@container device (max-width:33.4em){
+  .find3-filters>.find3-grid>label:first-of-type{grid-column:1/-1}
+}
+@container find3-preview (max-width:14em){
+  .find3-sticky{position:static}
+}
+@media (max-height:500px){
+  .find3-sticky{position:static}
+}

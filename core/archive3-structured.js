@@ -1,0 +1,254 @@
+// Plaintext reading copies of a validated schedule. Only explicitly selected
+// fields pass through. User-entered names, notes and symbols are verbatim.
+// Both scopes: {format, version, scope, tasks, projects, daily, weekly, settings}
+// with optional categories and reflections. Dates are local calendar dates.
+// Full adds refs and rules, plus optional series, templates and file metadata.
+// IDs and rule order are preserved. No device data, file keys or file contents.
+// Month adds month (YYYY-MM), weekLabels[monday], totals and days[{date, monday, labels, minutes,
+// otherMinutes}]. Only tasks planned this month appear, with optional direct
+// attachments[{name,size}]. Weekly reviews use all Mondays touching the month.
+// Generated occurrence IDs are replaced with unique IDs local to this export.
+// Each day's minutes includes anonymous otherMinutes from outside plans.
+// A null duration means no entry. An explicit zero counts as a recorded day.
+(() => {
+  'use strict';
+
+  const D = globalThis.PhiDate;
+  const header = scope => ({format: 'philosophia.archive', version: 1, scope});
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const list = value => Array.isArray(value) ? value : [];
+  const own = (row, key) => row == null ? undefined : Object.getOwnPropertyDescriptor(row, key)?.value;
+  const slots = ['start', 'end', 'color', 'urgency', 'mode'];
+  const content = [...slots, 'title', 'note', 'project', 'category'];
+  const fields = ['id', 'date', ...content, 'due', 'done', 'completedOn', 'completedAt',
+    'follow', 'followDate', 'originalMark', 'seriesException'];
+  const weekly = ['rating', 'extra', 'note'];
+  const daily = [...weekly, 'wake', 'run', 'recovery'];
+  const stages = ['term', 'project', 'phase'];
+  const legend = ['blue', 'pink', 'orange', 'purple', 'mint', 'circle', 'cross'];
+  const reflection = ['kind', 'start', 'end', 'label', 'note', 'goals'];
+
+  // Never copy a nested value into a scalar slot or call user-defined toJSON.
+  function pick(row, keys) {
+    const out = {};
+    for (const key of keys) {
+      const value = own(row, key);
+      if (typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) out[key] = value;
+    }
+    return out;
+  }
+
+  function keyed(rows, project) {
+    const out = {};
+    if (!record(rows)) return out;
+    for (const key of Object.keys(rows)) {
+      if (['__proto__', 'constructor', 'prototype'].includes(key)) continue;
+      const value = project(own(rows, key), key);
+      if (value !== undefined) out[key] = value;
+    }
+    return out;
+  }
+
+  function reviews(rows, keys, selected) {
+    return keyed(rows, (row, date) => {
+      if (D.isDate(date) && (!selected || selected.has(date))) return pick(row, keys);
+    });
+  }
+
+  function rules(input) {
+    const out = {};
+    for (const key of stages) out[key] = list(input?.[key]).map(row => pick(row, ['from', 'label', 'n']));
+    out.counts = [0, 1, 2].map(i => list(input?.counts?.[i]).map(row => pick(row, ['from', 'n', 'step'])));
+    if (record(input?.overrides)) out.overrides = keyed(input.overrides, (row, date) => {
+      if (!D.isDate(date)) return;
+      const item = pick(row, stages);
+      if (Array.isArray(row.counts)) item.counts = [0, 1, 2].map(i => Number.isFinite(row.counts[i]) ? row.counts[i] : null);
+      return item;
+    });
+    return out;
+  }
+
+  function settings(source, seen, showCounts = true) {
+    const out = seen ? {} : pick(source, ['createdOn', 'sample']);
+    if (showCounts && Array.isArray(source?.counterNames)) {
+      out.counterNames = [0, 1, 2].map(i => typeof source.counterNames[i] === 'string' ? source.counterNames[i] : '');
+    }
+    if (record(source?.legend)) out.legend = pick(source.legend, legend.filter(k => !seen || seen.has(k)));
+    if (!seen && record(source?.quickTemplate)) out.quickTemplate = pick(source.quickTemplate, [...slots, 'project']);
+    return out;
+  }
+
+  function workLog(log, days, planned = true) {
+    return keyed(log, (value, date) => {
+      if (!D.isDate(date) || !Number.isInteger(value) || value < 0 || value > 1440) return;
+      if (days) {
+        const day = days.get(date);
+        if (!day) return;
+        day.minutes = (day.minutes ?? 0) + value;
+        if (!planned) {
+          day.otherMinutes = (day.otherMinutes ?? 0) + value;
+          return;
+        }
+      }
+      return value;
+    });
+  }
+
+  function followLog(log, days) {
+    return keyed(log, row => {
+      if (D.isDate(row?.date) && (!days || days.has(row.date))) {
+        return pick(row, ['date', 'note', 'at', 'next']);
+      }
+    });
+  }
+
+  function project(row) {
+    const out = pick(row, ['id', 'name', 'color', 'description', 'goal', 'status', 'startDate', 'endDate']);
+    if (record(row.defaults)) out.defaults = pick(row.defaults, [...slots, 'category']);
+    if (record(row.stages)) out.stages = keyed(row.stages, s => pick(s, ['name', 'from', 'to', 'n', 'note']));
+    if (record(row.milestones)) out.milestones = keyed(row.milestones, m => pick(m, ['title', 'date', 'done', 'note']));
+    return out;
+  }
+
+  function reference(row) {
+    const out = pick(row, ['id', 'title', 'category', 'body', 'starred', 'updated', 'project', 'archived']);
+    for (const key of ['tags', 'tasks']) {
+      if (Array.isArray(row[key])) out[key] = row[key].filter(value => typeof value === 'string');
+    }
+    if (record(row.checklist)) out.checklist = keyed(row.checklist, item => pick(item, ['text', 'done', 'order', 'task']));
+    return out;
+  }
+
+  function series(row) {
+    const out = pick(row, ['start', 'end', 'kind', 'interval', 'monthly', 'stopped']);
+    out.weekdays = list(row.weekdays).filter(n => Number.isInteger(n) && n >= 1 && n <= 7);
+    out.skip = keyed(row.skip, (v, date) => v === true && D.isDate(date) ? true : undefined);
+    out.template = pick(row.template, [...content, 'dueTime']);
+    return out;
+  }
+
+  function file(row, id) {
+    if (!/^[a-f0-9]{32}$/.test(id) || row?.id !== id) return;
+    const out = pick(row, ['id', 'name', 'size', 'type', 'added']);
+    out.links = keyed(row.links, (v, key) => v === true && /^(tasks|projects|refs):.+$/s.test(key) ? true : undefined);
+    return out;
+  }
+
+  function full(state) {
+    const out = {
+      ...header('full'),
+      tasks: list(state.tasks).map(row => {
+        const task = pick(row, [...fields, 'seriesId', 'seriesDate']);
+        if (record(row.workLog)) task.workLog = workLog(row.workLog);
+        if (record(row.followLog)) task.followLog = followLog(row.followLog);
+        return task;
+      }),
+      projects: list(state.projects).map(project),
+      refs: list(state.refs).map(reference),
+      daily: reviews(state.daily, daily), weekly: reviews(state.weekly, weekly),
+      rules: rules(state.rules), settings: settings(state.settings)
+    };
+    if (record(state.categories)) out.categories = keyed(state.categories, row => {
+      const item = pick(row, ['name']);
+      if (record(row.defaults)) item.defaults = pick(row.defaults, [...slots, 'project']);
+      return item;
+    });
+    if (record(state.templates)) out.templates = keyed(state.templates, row => pick(row, ['name', 'favorite', ...content]));
+    if (record(state.series)) out.series = keyed(state.series, series);
+    if (record(state.reflections)) out.reflections = keyed(state.reflections, row => pick(row, reflection));
+    if (record(state.files)) out.files = keyed(state.files, file);
+    return out;
+  }
+
+  function month(state, iso) {
+    if (!D.isDate(iso) || iso < '1901-01-01' || iso > '2199-12-31') {
+      throw new RangeError('请选择 1901 年至 2199 年之间的有效日期。');
+    }
+    const prefix = iso.slice(0, 7);
+    const safeRules = rules(state.rules);
+    const ordinary = {...safeRules, overrides: undefined}, weekLabels = {};
+    const dates = D.grid(iso).filter(date => date.startsWith(prefix));
+    const days = dates.map(date => {
+      const monday = D.monday(date), labels = D.labels(date, safeRules);
+      // The HTML heading uses the first visible day's ordinary labels. That
+      // day may be the only visible day of its week and have its own override.
+      if (!Object.hasOwn(weekLabels, monday)) {
+        weekLabels[monday] = pick(safeRules.overrides?.[date] ? D.labels(date, ordinary) : labels, stages);
+      }
+      // Very large finite steps can overflow when multiplied by elapsed days.
+      labels.counts = labels.counts.map(n => Number.isFinite(n) ? n : null);
+      return {date, monday, labels, minutes: null, otherMinutes: null};
+    });
+    const byDate = new Map(days.map(day => [day.date, day]));
+    const mondays = new Set(days.map(day => day.monday));
+    const tasks = [], links = new Map(), projects = new Set(), categories = new Set(), seen = new Set();
+    const totals = {tasks: 0, done: 0, follow: 0, minutes: null, recordedDays: 0};
+    for (const row of list(state.tasks)) {
+      if (!D.isDate(row.date)) continue;
+      if (!byDate.has(row.date)) {
+        workLog(row.workLog, byDate, false);
+        continue;
+      }
+      const task = pick(row, fields);
+      if (typeof row.seriesId === 'string' && row.seriesId && D.isDate(row.seriesDate)) task.recurring = true;
+      if (task.done) totals.done++;
+      else { delete task.completedOn; delete task.completedAt; }
+      if (task.follow) totals.follow++;
+      else delete task.followDate;
+      if (record(row.workLog)) {
+        const log = workLog(row.workLog, byDate);
+        if (Object.keys(log).length) task.workLog = log;
+      }
+      if (record(row.followLog)) {
+        const log = followLog(row.followLog, byDate);
+        if (Object.keys(log).length) task.followLog = log;
+      }
+      if (task.project) projects.add(task.project);
+      if (task.category) categories.add(task.category);
+      seen.add(task.color);
+      if (task.originalMark === '⭕') seen.add('circle');
+      if (task.originalMark === '❌') seen.add('cross');
+      tasks.push(task);
+      links.set('tasks:' + task.id, task);
+    }
+    totals.tasks = tasks.length;
+    for (const day of days) {
+      if (day.minutes === null) continue;
+      totals.recordedDays++;
+      totals.minutes = (totals.minutes ?? 0) + day.minutes;
+    }
+    // No global file index, opaque IDs, non-task associations or file bytes.
+    for (const row of Object.values(state.files || {})) {
+      for (const key of Object.keys(row.links || {})) {
+        const task = links.get(key);
+        if (task && row.links[key] === true) (task.attachments ??= []).push(pick(row, ['name', 'size']));
+      }
+    }
+    // A generated ID retains the series and original date even if its task
+    // later moves or is detached. Alias only after resolving file links.
+    let serial = 0;
+    for (const task of tasks) {
+      if (!/^r-.+-\d{4}-\d{2}-\d{2}$/s.test(task.id)) continue;
+      let id;
+      do { id = 'month-task-' + (++serial); }
+      while (links.has('tasks:' + id) || projects.has(id) || categories.has(id));
+      task.id = id;
+    }
+    const out = {
+      ...header('month'), month: prefix, days, weekLabels, totals, tasks,
+      projects: list(state.projects).filter(p => projects.has(p.id)).map(p => pick(p, ['id', 'name', 'color'])),
+      daily: reviews(state.daily, daily, byDate), weekly: reviews(state.weekly, weekly, mondays),
+      settings: settings(state.settings, seen, days.some(day => day.labels.counts.some(Number.isFinite)))
+    };
+    if (categories.size) out.categories = keyed(state.categories, (row, id) => {
+      if (categories.has(id)) return pick(row, ['name']);
+    });
+    const key = 'month-' + prefix, review = own(state.reflections, key);
+    if (review?.kind === 'month' && review.start === dates[0] && review.end === dates.at(-1)) {
+      out.reflections = {[key]: pick(review, reflection)};
+    }
+    return out;
+  }
+
+  globalThis.PhiArchiveData = Object.freeze({full, month});
+})();

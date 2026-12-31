@@ -1,0 +1,105 @@
+/* Reflection stays in one sheet. The body owns scrolling at all sizes. */
+.sheet.reflection-sheet{--rf-ink:#496157;--rf-star:#835815;font-variant-numeric:tabular-nums}
+@container device (min-width:721px){
+  .sheet.reflection-sheet{width:min(760px,calc(100% - 20px))}
+}
+.reflection-sheet .ib{width:42px;height:42px}
+.reflection-sheet :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.reflection-sheet :is(h3,h4){color:var(--deep)}
+.reflection-sheet h3{font-size:1rem}
+.reflection-sheet h4{font-size:.83rem;font-weight:590}
+.reflection-sheet :is(.rf-home,.rf-history){display:grid;gap:16px;grid-template-columns:minmax(0,1fr);color:var(--ink)}
+.reflection-sheet .rf-tools,.reflection-sheet .rf-header,.reflection-sheet .rf-foot{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.reflection-sheet .rf-header,.reflection-sheet .rf-foot{flex-wrap:wrap}
+.rf-tools>[role=group]{flex:1;min-width:0}
+.reflection-sheet .rf-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--soft)}
+.reflection-sheet .rf-tabs button{min-height:39px;padding:3px 1px;font-size:.88rem;color:var(--rf-ink)}
+.reflection-sheet .rf-tabs button.active{background:var(--pine);color:#fff}
+.reflection-sheet .rf-tools .text-button{gap:4px;min-height:44px}
+.rf-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center}
+.rf-nav .rf-title{color:var(--deep);font-size:1.18rem;min-height:44px;border-radius:10px;line-height:1.36}
+.rf-title strong{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.rf-period>p{font-size:.82rem;text-align:center;color:var(--rf-ink)}
+#rf-picker{display:grid;gap:8px;padding:12px 0}
+.rf-choose,.rf-search{display:grid;gap:8px;align-items:center;grid-template-columns:minmax(0,1fr) auto auto}
+.rf-search{grid-template-columns:minmax(0,1fr) 8.2em}
+.rf-summary{padding:16px;background:linear-gradient(115deg,#edf5ee,#f5f6ef);border-radius:16px}
+.rf-metrics,.rf-writing{display:grid;gap:18px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.rf-metrics>div{display:grid;align-content:start;gap:3px}
+.rf-metrics span,.rf-metrics small,.rf-foot,.rf-hint,.rf-muted,.rf-line small{color:var(--rf-ink);font-size:.79rem;line-height:1.55}
+.rf-metrics span{display:flex;gap:6px;align-items:center}
+.rf-metrics b{font-size:1.15rem;color:var(--deep);letter-spacing:-.02em}
+.rf-metrics small{font-size:.76rem}
+.rf-foot{margin-top:13px;padding-top:8px;border-top:1px solid #dce7dc}
+.rf-foot summary{cursor:pointer;color:var(--pine);padding-block:5px}
+.rf-foot details[open]{flex-basis:100%}
+.rf-foot p+p{margin-top:6px}
+.rf-entry,.rf-block{min-width:0}
+.rf-entry{padding-bottom:14px;border-bottom:1px solid var(--line)}
+.rf-entry h3 span{display:inline-block;margin-left:10px;font-size:.9rem;color:var(--rf-star)}
+.rf-entry .rf-header,.rf-block .rf-header,.rf-block>h3{margin-bottom:8px}
+.rf-entry .rf-header button{min-height:39px}
+.rf-writing{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:10px}
+.rf-writing h4,.rf-read h4{margin-bottom:5px}
+.rf-writing .rf-prose,.rf-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rf-prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.75}
+.rf-day-meta{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:.88rem;padding:12px;background:var(--soft);border-radius:10px;margin-bottom:16px}
+.rf-read h4{margin-top:22px}
+.rf-read .destructive{margin-top:32px}
+.reflection-sheet .sheet-body>.rf-hint{margin-bottom:18px}
+.rf-header :is(#rf-metric,#rf-mode){width:auto;min-width:7em;min-height:39px;padding:5px 10px;color:var(--pine);font-size:.9rem}
+.rf-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0}
+.rf-grid>span{text-align:center;color:var(--rf-ink);font-size:.78rem}
+.rf-grid .rf-cell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 1px;min-height:53px;border-radius:9px;color:var(--deep);background:var(--soft);font-size:.88rem;line-height:1.3}
+.rf-cell small{font-size:.76rem}
+#rf-calendar .rf-grid .rf-l1{background:#e3ede7}
+#rf-calendar .rf-grid .rf-l2{background:#cee4d5}
+#rf-calendar .rf-grid .rf-l3{background:#a3cfb8}
+#rf-calendar .rf-grid .rf-l4{background:#367360;color:#fff}
+#rf-calendar .rf-grid .rf-l5{background:#164e41;color:#fff}
+.rf-grid .rf-today:is(.rf-l4,.rf-l5){box-shadow:inset 0 0 0 2px #ffdf9a}
+.rf-grid .rf-today{box-shadow:inset 0 0 0 2px #98601c}
+.reflection-sheet .rf-line,.rf-trend{display:grid;gap:10px;align-items:center;text-align:left;width:100%;border-bottom:1px solid var(--line);font-size:.87rem;min-height:48px;padding:10px 4px}
+.reflection-sheet .rf-line small{display:block}
+.rf-line>.ic{color:var(--rf-ink)}
+.rf-daily{grid-template-columns:1fr 1fr 1.12fr 16px}
+.rf-week{grid-template-columns:1fr 1fr 16px}
+.rf-trend{grid-template-columns:1.15fr 1.2fr 1fr .9fr 16px}
+.rf-trend.rf-logs{grid-template-columns:1.15fr 1.6fr .9fr .75fr 14px}
+.rf-trend span>svg{display:block;width:90%;height:5px;margin-top:4px;fill:var(--tint)}
+.rf-trend span>svg rect+rect{fill:var(--pine)}
+.rf-trend.rf-headings{font-size:.78rem;color:var(--rf-ink);min-height:36px;padding-block:6px;margin-top:6px}
+.rf-result{grid-template-columns:minmax(0,1fr) 16px}
+.rf-excerpt{margin-top:4px;font-size:.87rem}
+@media (hover:hover){
+  .reflection-sheet button.rf-line:hover,.reflection-sheet button.rf-title:hover{background:var(--soft)}
+  .reflection-sheet .rf-cell:hover{outline:2px solid var(--pine);outline-offset:1px}
+}
+@container device (max-width:670px){
+  .rf-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .rf-metrics b{font-size:1.02rem}
+  .rf-nav .rf-title{font-size:1.02rem}
+  .rf-grid{gap:3px}
+  .rf-grid .rf-cell{font-size:.77rem;border-radius:7px;min-height:47px}
+  .reflection-sheet .rf-line,.rf-trend{font-size:.8rem;gap:5px;padding-inline:0}
+  .rf-trend{grid-template-columns:1.15fr 1fr 1fr .85fr 14px}
+  .rf-search{grid-template-columns:minmax(0,1fr) 7.2em}
+  .rf-summary{padding:13px}
+  .rf-header :is(#rf-metric,#rf-mode),.rf-choose input,.rf-search :is(input,select){font-size:1rem}
+}
+@container device (max-width:410px){
+  .reflection-sheet .rf-tabs button{font-size:.8rem}
+  .rf-grid .rf-cell{font-size:.7rem}
+  .rf-grid .rf-cell small{font-size:.72rem}
+  .rf-writing{grid-template-columns:minmax(0,1fr);gap:9px}
+  .rf-choose{grid-template-columns:minmax(0,1fr) auto}
+  .rf-choose .text-button{grid-column:1/-1}
+  .rf-search{grid-template-columns:minmax(0,1fr) 6.8em}
+  .rf-search :is(input,select){padding-inline:6px}
+  .reflection-sheet .rf-foot{gap:4px}
+}
+/* On a landscape phone the keyboard can leave less height than both bars. */
+@container device (max-height:240px){
+  .sheet.reflection-sheet{overflow-y:auto;overscroll-behavior:contain}
+  .reflection-sheet .sheet-form,.reflection-sheet .sheet-body{flex:none;overflow:visible}
+}

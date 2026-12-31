@@ -1,6 +1,8 @@
 (function(){
 'use strict';
 const paths={
+ clip:'<path d="m9 12 6-6a3 3 0 014.2 4.2l-8.5 8.5a5 5 0 01-7-7L13 2.5M8 13l-.7.7a2 2 0 002.8 2.8L17 9.6"/>',
+ repeat:'<path d="m16 2 4 4-4 4M4 12V9a3 3 0 013-3h13M8 22l-4-4 4-4m12-2v3a3 3 0 01-3 3H4"/>',
  week:'<path d="M5 3h13.5a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2zM8 3v18m3.5-13h5m-5 4h5m-5 4h3"/>',
  stats:'<path d="M3 20.5h18"/><rect x="4" y="12" width="3" height="5.5" rx=".8"/><rect x="10.5" y="5" width="3" height="12.5" rx=".8"/><rect x="17" y="8" width="3" height="9.5" rx=".8"/>',
  board:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 5v14m6-14v14"/>',

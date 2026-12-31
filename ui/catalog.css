@@ -1,0 +1,80 @@
+/* Shortcuts and labels on the day view. */
+.catalog-home,.catalog-options,.catalog-tools,.catalog-heading,.catalog-checks,.catalog-apply{
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0
+}
+.catalog-home{margin-block:10px}
+.catalog-chip{
+  max-width:100%;min-height:36px;gap:6px;padding:6px 11px;border:1px solid var(--edge);
+  border-radius:10px;color:var(--pine);background:var(--paper);font-size:.81rem;font-weight:550
+}
+.catalog-chip>span{min-width:0;white-space:normal}
+.catalog-chip.is-favorite{background:#fcf8ed;border-color:#e9dfc7;color:var(--deep)}
+.catalog-chip.is-favorite .ic{color:#936724}
+.catalog-badge{
+  display:inline-block;max-width:calc(100% - 5px);margin-inline-start:5px;padding:1px 6px;vertical-align:middle;
+  border-radius:6px;font:520 .75rem/1.5 var(--sans);color:var(--pine);background:var(--tint);white-space:normal;overflow-wrap:anywhere
+}
+
+/* Shared task fields and catalog sheets. */
+.catalog-fields,.catalog-stack,.catalog-panel,.catalog-section,.catalog-list{
+  display:flex;flex-direction:column;gap:12px;min-width:0
+}
+.sheet-body>.catalog-fields{margin-bottom:18px}
+.catalog-options,.catalog-tools{align-items:flex-end}
+.catalog-options>.field,.catalog-tools>.field{flex:1 1 10rem}
+.catalog-options>button,.catalog-tools>button:not(.ib){min-height:44px}
+.catalog-hint,.catalog-body small{font-size:.81rem;line-height:1.58;color:#51685f}
+.catalog-feedback{color:var(--pine);font-size:.81rem;font-weight:550}
+.catalog-feedback:empty{display:none}
+.catalog-panel{gap:20px}
+.catalog-section{gap:8px}
+.catalog-section h3{color:var(--deep)}
+.catalog-heading,.catalog-apply{justify-content:space-between}
+.catalog-list{gap:0}
+.catalog-row{display:flex;align-items:center;gap:4px;min-width:0;padding-block:5px}
+.catalog-project{width:100%;padding-inline-end:8px;border-radius:9px}
+.catalog-row+.catalog-row{border-top:1px solid var(--line)}
+.catalog-body{
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;flex:1;
+  min-width:0;min-height:44px;padding:6px;border-radius:9px;text-align:left;font-size:.9rem
+}
+.catalog-body>*{max-width:100%;white-space:normal}
+.catalog-row>.ib{width:38px;height:38px;color:#51685f}
+.catalog-presets{padding-inline:12px;border:1px solid var(--edge);border-radius:12px}
+.catalog-presets>summary{
+  min-height:44px;padding-block:11px;border-radius:6px;color:var(--pine);
+  font-size:.9rem;font-weight:580;cursor:pointer
+}
+.catalog-presets>.catalog-stack{padding-block:4px 14px}
+.catalog-checks{gap:4px 16px}
+.catalog-checks>.switch{min-height:38px}
+.catalog-apply{padding-top:12px;border-top:1px solid var(--line)}
+.catalog-apply+.catalog-apply{margin-top:10px}
+.catalog-apply>.catalog-hint{flex:1 1 12rem}
+.catalog-presets>summary:focus-visible,.catalog-chip:focus-visible,.catalog-row>button:focus-visible{
+  outline:2px solid var(--pine);outline-offset:2px
+}
+@container device (max-width:720px){
+  .catalog-home{
+    flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline:4px;
+    padding:4px;margin:6px 0;scrollbar-width:thin
+  }
+  /* Reveal the entire focused shortcut without snapping touch scrolling. */
+  .catalog-home:has(>.catalog-chip:focus-visible){scroll-snap-type:x mandatory}
+  .catalog-home>.catalog-chip:focus-visible{scroll-snap-align:center}
+  .catalog-home>.catalog-chip{flex:none;white-space:nowrap}
+  .catalog-home>.catalog-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .catalog-chip,.catalog-apply>button,.catalog-heading>button,.catalog-checks>.switch{min-height:44px}
+  .catalog-row>.ib{width:44px;height:44px}
+}
+@container device (max-width:395px){
+  .catalog-home{gap:6px}
+  .catalog-chip{padding-inline:8px}
+}
+@container device (min-width:18.01rem) and (max-width:395px){
+  .catalog-stack>.pair:has(select[name=mode]){grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+}
+.catalog-stack>.catalog-home{margin:0}
+.catalog-row>.ib.is-favorite{color:#936724;background:#fcf8ed}
+.catalog-row>.ib.is-favorite .ic{fill:currentColor}
+.catalog-fields>[data-catalog-defaults]:empty,.catalog-stack>[data-catalog-choices]:empty{display:none}

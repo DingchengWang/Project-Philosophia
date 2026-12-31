@@ -1,14 +1,20 @@
-// Version 1 of the synthetic board pilot. No storage, transport or key cache.
+// Synthetic board pilot. No storage, transport or key cache.
 (() => {
   'use strict';
 
   const limit = 950000;
+  const maxPlain = 10 * 1024 * 1024;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
   const pairAAD = encoder.encode('Philosophia|pair|1519929841|1');
   const boardAAD = encoder.encode('Philosophia|test|1519929841|state/board.json|1');
+  const gzipAAD = encoder.encode('Philosophia|test|1519929841|state/board.json|2|gzip');
   const pairFormat = 'philosophia-pair';
   const boardFormat = 'philosophia-test-board';
+  // Both versions have the same ASCII header size, IV length and 16-byte GCM tag.
+  const header = JSON.stringify({format: boardFormat, version: 1, iv: '0'.repeat(16), ciphertext: ''}).length;
+  const capacity = Math.floor((limit - header) / 4) * 3 - 16;
+  const packetSize = n => header + 4 * Math.ceil((n + 16) / 3);
   const aes = {name: 'AES-GCM', length: 256};
   const messages = {
     pair: '配对文件无效或密码不正确。',
@@ -24,8 +30,8 @@
   function check(ok) {
     if (!ok) throw new Error();
   }
-  function checkSize(bytes) {
-    if (bytes > limit) throw new BoxError('too_large');
+  function checkSize(bytes, maximum = limit) {
+    if (bytes > maximum) throw new BoxError('too_large');
   }
   // Discard parser, schema and WebCrypto details, which may include input text.
   function failure(error, code) {
@@ -76,7 +82,9 @@
     check(typeof text === 'string' && (!size || text.length === 4 * Math.ceil(size / 3)));
     const binary = atob(text);
     check(btoa(binary) === text && (!size || binary.length === size));
-    return Uint8Array.from(binary, ch => ch.charCodeAt(0));
+    const decoded=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)decoded[i]=binary.charCodeAt(i);
+    return decoded;
   }
   function envelope(text, format) {
     check(typeof text === 'string');
@@ -85,10 +93,11 @@
     const fields = ['format', 'version', 'iv', 'ciphertext'];
     if (format === pairFormat) fields.push('salt');
     const box = parse(text, fields);
-    check(box.format === format && box.version === 1);
+    check(box.format === format && (box.version === 1 || (format === boardFormat && box.version === 2)));
     const ciphertext = decode(box.ciphertext);
     check(ciphertext.length > 16);
-    return {ciphertext, iv: decode(box.iv, 12), salt: format === pairFormat ? decode(box.salt, 16) : null};
+    return {version: box.version, ciphertext, iv: decode(box.iv, 12),
+      salt: format === pairFormat ? decode(box.salt, 16) : null};
   }
   function params(iv, additionalData) {
     return {name: aes.name, tagLength: 128, iv, additionalData};
@@ -98,9 +107,41 @@
       return await crypto.subtle.importKey('raw', bytes, algorithm, false, [usage]);
     } finally { bytes.fill(0); }
   }
+  // Feed small inputs under backpressure, and never collect more than the
+  // allowed output. Even after the last bytes, wait for gzip's CRC check.
+  async function gzip(bytes, inflate) {
+    const codec = inflate ? new DecompressionStream('gzip') : new CompressionStream('gzip');
+    const output = new Uint8Array(inflate ? maxPlain : capacity);
+    let offset = 0, length = 0;
+    const reader = new ReadableStream({
+      pull(controller) {
+        if (offset === bytes.length) return controller.close();
+        const chunk = bytes.subarray(offset, offset + (inflate ? 4096 : 65536));
+        offset += chunk.length;
+        controller.enqueue(chunk);
+      }
+    }).pipeThrough(codec).getReader();
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) return output.subarray(0, length);
+        checkSize(length + value.length, output.length);
+        output.set(value, length);
+        length += value.length;
+      }
+    } catch (error) {
+      output.fill(0, 0, length);
+      await reader.cancel().catch(() => {});
+      throw error;
+    } finally { reader.releaseLock(); }
+  }
   async function decrypt(key, box, aad, fields, optional) {
     const raw = new Uint8Array(await crypto.subtle.decrypt(params(box.iv, aad), key, box.ciphertext));
-    try { return parse(decoder.decode(raw), fields, optional); }
+    try {
+      const plain = box.version === 2 ? await gzip(raw, true) : raw;
+      try { return parse(decoder.decode(plain), fields, optional); }
+      finally { if (plain !== raw) plain.fill(0); }
+    }
     finally { raw.fill(0); }
   }
 
@@ -127,17 +168,24 @@
   }
 
   const receiptId = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
-  function boardJSON({state, rev, receipts = {}}, secret) {
-    check(Number.isSafeInteger(rev) && rev > 0);
+  function receiptCount(receipts) {
     const writers = Reflect.ownKeys(receipts);
     check(writers.length <= 512);
     exact(receipts, writers);
     for (const writer of writers) check(receiptId(writer) && receiptId(receipts[writer]));
+    return writers.length;
+  }
+  function boardJSON({state, rev, receipts = {}}, secret) {
+    check(Number.isSafeInteger(rev) && rev > 0);
+    const count = receiptCount(receipts);
     globalThis.PhiSchema.validate(state);
+    return verifiedText(state,rev,receipts,count,secret);
+  }
+  function verifiedText(state,rev,receipts,count,secret) {
     check(Object.hasOwn(state, 'settings') && Object.hasOwn(state.settings, 'sample') && state.settings.sample === true);
     // PhiSchema preserves arbitrary extension fields. Keep access data out
     // of those fields and out of free-form notes, on both read and write.
-    const json = JSON.stringify(writers.length ? {state, rev, receipts} : {state, rev});
+    const json = JSON.stringify(count ? {state, rev, receipts} : {state, rev});
     check(!/"(?:token|secret)":|github_pat_/i.test(json));
     if (secret !== undefined) check(!json.includes(secret));
     return json;
@@ -151,34 +199,101 @@
       return state;
     } catch { throw new BoxError('integrity'); }
   }
-  async function seal(secret, state, rev, receipts = {}) {
+  // Snapshot synchronously. Only the opt-in sync path can upgrade an
+  // oversized packet. The original seal() contract stays v1-only.
+  async function prepare(data, secret, allowGzip) {
+    const json = boardJSON(data, secret);
+    const maximum = allowGzip ? maxPlain : capacity;
+    checkSize(json.length, maximum);
+    const raw = encoder.encode(json);
+    if (raw.length <= capacity) return {version: 1, raw};
+    try {
+      checkSize(raw.length, maximum);
+      if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') {
+        throw new BoxError('too_large');
+      }
+      return {version: 2, raw: await gzip(raw, false)};
+    } finally { raw.fill(0); }
+  }
+  async function sealBoard(secret, data, allowGzip) {
     try {
       check(typeof secret === 'string' && secret.length === 44);
-      // Capture the checked snapshot before yielding to any async operation.
-      const json = boardJSON({state, rev, receipts}, secret);
-      checkSize(json.length);
-      const raw = encoder.encode(json);
+      const {version, raw} = await prepare(data, secret, allowGzip);
       try {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        const box = {format: boardFormat, version: 1, iv: encode(iv), ciphertext: ''};
-        // ASCII envelope plus padded Base64 of the plaintext and GCM tag.
-        checkSize(JSON.stringify(box).length + 4 * Math.ceil((raw.length + 16) / 3));
+        const box = {format: boardFormat, version, iv: encode(iv), ciphertext: ''};
         const key = await importKey(decode(secret, 32), aes, 'encrypt');
-        const encrypted = await crypto.subtle.encrypt(params(iv, boardAAD), key, raw);
+        const encrypted = await crypto.subtle.encrypt(params(iv, version === 2 ? gzipAAD : boardAAD), key, raw);
         box.ciphertext = encode(new Uint8Array(encrypted));
-        return JSON.stringify(box);
+        const text = JSON.stringify(box);
+        checkSize(text.length);
+        return text;
       } finally { raw.fill(0); }
     } catch (error) { throw failure(error, 'integrity'); }
+  }
+  function seal(secret, state, rev, receipts = {}) {
+    return sealBoard(secret, {state, rev, receipts}, false);
+  }
+  function sealForSync(secret, state, rev, receipts = {}) {
+    return sealBoard(secret, {state, rev, receipts}, true);
   }
   async function open(secret, text) {
     try {
       const box = envelope(text, boardFormat);
       const key = await importKey(decode(secret, 32), aes, 'decrypt');
-      const data = await decrypt(key, box, boardAAD, ['state', 'rev'], 'receipts');
+      const data = await decrypt(key, box, box.version === 2 ? gzipAAD : boardAAD, ['state', 'rev'], 'receipts');
       boardJSON(data, secret);
       return data;
     } catch (error) { throw failure(error, 'integrity'); }
   }
 
-  globalThis.PhiCloudBox = Object.freeze({readPair, seal, open, validateAccess, validateState});
+  function sizeOfPlain(state) {
+    const bytes = encoder.encode(JSON.stringify(state));
+    bytes.fill(0);
+    return bytes.length;
+  }
+  // Each 32-hex writer/operation pair adds 69 bytes, plus a comma between pairs.
+  const wrapper = JSON.stringify({state: null, rev: Number.MAX_SAFE_INTEGER, receipts: {}}).length - 'null'.length;
+  // Include the next receipt even on a device with a writer ID but no entry
+  // in the remote snapshot. This is the v1 upper bound, before optional gzip.
+  function futurePlainSize(n, cloud) {
+    const receipts = cloud?.receipts || {};
+    const count = Object.keys(receipts).length + (cloud?.writer && Object.hasOwn(receipts, cloud.writer) ? 0 : 1);
+    return n + wrapper + count * 70 - 1;
+  }
+  function sizeOf(state, cloud) {
+    return packetSize(futurePlainSize(sizeOfPlain(state), cloud));
+  }
+  // The synchronous edit path preserves field-specific errors but walks the
+  // schedule only once. Runtime writes and the persisted vault revalidate it.
+  const editWrapper = JSON.stringify({state:null,rev:1}).length - 'null'.length;
+  function checkEdit(state, cloud) {
+    globalThis.PhiSchema.validate(state);
+    let encoded;
+    try {
+      const secret=cloud?.access?.secret;
+      if(secret!==undefined)decode(secret,32).fill(0);
+      encoded=encoder.encode(verifiedText(state,1,{},0,secret));
+      const plain=futurePlainSize(encoded.length-editWrapper,cloud);
+      return {plain,packet:packetSize(plain)};
+    } catch { throw new BoxError('integrity'); }
+    finally { encoded?.fill(0); }
+  }
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    b => b.toString(16).padStart(2, '0')).join('');
+  async function fits(state, cloud) {
+    try {
+      // Match the next sync, including any pending receipt. IDs allocated
+      // later may change gzip size slightly, so sealing always rechecks it.
+      if (cloud?.receipts !== undefined) receiptCount(cloud.receipts);
+      const writer = cloud?.writer ?? newId();
+      const receipts = {...cloud?.receipts, [writer]: cloud?.intent?.id ?? newId()};
+      const rev = (cloud?.rev ?? 0) + 1;
+      const {raw} = await prepare({state, rev, receipts}, cloud?.access?.secret, true);
+      raw.fill(0);
+      return true;
+    } catch { return false; }
+  }
+  globalThis.PhiCloudBox = Object.freeze({readPair, seal, sealForSync, open, validateAccess, validateState,
+    sizeOf, sizeOfPlain, checkEdit, fits, limit, maxPlain});
 })();

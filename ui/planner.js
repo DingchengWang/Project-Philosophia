@@ -4,26 +4,30 @@
   const {D,I,S,nav,sizes,modes,e,cx,$,key,button,iconBtn,tab,dateParts,wd,dayText,shortDate,daysOfWeek,fullShort,allowedDate,find,proj,tasksAt,followups,dueFollow,stars,starText,empty,head,currentMonth,idk,fkey,tally,displayMode,sortTimed,countNames,mark}=H;
   const arrow=(a,d,label,n=16)=>iconBtn(a,d<0?'chevl':'chevr',label,key('delta',d),'',n);
   const dot=c=>`<i class="dot c-${c||'none'}"></i>`;
-  const navItem=([id,name])=>button('nav',I(id,20)+`<span>${name}</span>`+(id==='follow'&&followups().length?`<b>${followups().length}</b>`:''),'',cx('navitem',S.view===id&&!S.project&&'selected'),key('nav',id)+(S.view===id&&!S.project?' aria-current="page"':''));
+  const navItem=([id,name])=>button('nav',I(id,20)+`<span>${name}</span>`+(id==='follow'&&followups().length?`<b>${followups().length}</b>`:''),'',cx('navitem',S.view===id&&'selected'),key('nav',id)+(S.view===id?' aria-current="page"':''));
   const switcher=()=>`<div class="device-picker" role="group" aria-label="预览设备">${sizes.map(([device,name])=>button('device',I(device,16)+`<span>${name}</span>`,`${name} 预览`,device===S.device?'active':'',key('device',device)+` aria-pressed="${device===S.device}"`)).join('')}</div>`;
   const storeLabel=()=>H.cloudLabel();
   const storeIcon=()=>H.cloudIcon();
   function sidebar(){
+    const left=new Map();
+    for(const t of S.data.tasks)if(t.project&&!t.done)left.set(t.project,(left.get(t.project)||0)+1);
     return `<aside class="rail">
       <div class="wordmark"><img src="./assets/brand.svg" alt="" width="38" height="38"><strong lang="el">Φιλοσοφία</strong></div>
       <nav aria-label="主要分区">${nav.map(navItem).join('')}</nav>
       <div class="rail-projects"><div class="rail-head"><span>我的项目</span>${iconBtn('new-project','plus','新建项目','','',16)}</div>
-      ${S.data.projects.map(p=>button('project',dot(p.color)+`<span>${e(p.name)}</span>`+`<small>${S.data.tasks.filter(t=>t.project===p.id&&!t.done).length||''}</small>`,'',`rail-p ${S.project===p.id?'selected':''}`,idk(p.id))).join('')||'<span class="tiny-hint">点击 + 创建第一个项目</span>'}</div>
+      ${S.data.projects.map(p=>button('project',dot(p.color)+`<span>${e(p.name)}</span>`+`<small>${left.get(p.id)||''}</small>`,'',`rail-p ${S.project===p.id?'selected':''}`,idk(p.id))).join('')||'<span class="tiny-hint">点击 + 创建第一个项目</span>'}</div>
       <div class="rail-foot">
+      ${button('reflection-open',I('star',18)+'记录回顾','按月、学期或年回顾','tool toolbox-sidebar')}
       ${button('status',I('sync',18)+(S.memory?'如何配对':'同步与设备'),'','tool')}${button('settings',I('settings',18)+'设置与备份','','tool')}
-      ${button('tour','<i></i>同步测试 <span>v0.3.1 '+I('info',13)+'</span>','使用说明','version')}</div>
+      ${button('tour','<i></i>功能测试 <span>v0.4.0 '+I('info',13)+'</span>','使用说明','version')}</div>
     </aside>`;
   }
   function toolbar(){
     return `<div class="toolbar">
       <div class="mobile-brand"><img src="./assets/brand.svg" width="28" height="28" alt=""><span lang="el">Φιλοσοφία</span></div>
-      ${button('search',I('search',17)+'<span>搜索事项、项目或资料</span><kbd>⌘ K</kbd>','搜索','search-bar')}
+      ${button('search',I('search',17)+'<span>搜索日程与资料</span><kbd>⌘ K</kbd>','搜索','search-bar')}
       <div class="tools">
+      ${button('workspace-open', I('projects',17)+'<span>工具</span>', '计划工具','toolbox-trigger')}
       ${button('status',I(storeIcon(),17)+`<span>${storeLabel()}</span>`,'查看同步与设备','storage-state')}
       ${S.protected?iconBtn('lock','lock','锁定日程','','lock-ctl'):''}
       ${iconBtn('settings','settings','设置与备份','','mobile-settings')}
@@ -70,6 +74,9 @@
     if(t.due)sub.push(`${t.due.slice(0,4)!==t.date.slice(0,4)?fullShort(t.due):shortDate(t.due)} ${t.due.slice(11)} 截止`);
     if(kind===''&&t.followDate&&t.follow)sub.push(`${t.followDate.slice(0,4)!==t.date.slice(0,4)?fullShort(t.followDate):shortDate(t.followDate)} 跟进`);
     if(clash)sub.push('时段重叠');
+    const attached=H.modules.files.count('tasks',t.id);
+    if(attached)sub.push(attached+' 个附件');
+    if(t.seriesId)sub.push(t.seriesException?'重复 · 已单独修改':'重复');
     if(t.workLog&&Object.keys(t.workLog).length){
       const allMinutes=Object.values(t.workLog).reduce((a,b)=>a+b,0);
       sub.push((Object.keys(t.workLog).length>1?'累计投入 ':'投入 ')+PhiWork.span(allMinutes));
@@ -77,7 +84,7 @@
     const time=t.start&&!kind?`<span class="row-time"><b>${e(t.start)}</b>${t.end?`<small>${t.end<t.start?'次日 ':''}${e(t.end)}</small>`:''}</span>`:'';
     return `<div class="${cx('task',t.done&&'done',!!time&&'timed',!!kind&&'is-detail')}" data-task="${e(t.id)}">
       ${button('toggle',t.done?I('check',14):'',(t.done?'标为未完成 · ':'完成 · ')+t.title,'tick',idk(t.id)+` aria-pressed="${!!t.done}"`)}
-      ${button('edit-task',`${time}<span class="task-copy"><span class="task-line">${mark(t.title,t.color)}${modeSymbol(t)}</span>${sub.length?`<small class="row-meta ${clash||kind==='follow'&&t.followDate&&t.followDate<D.today()?'urgent':''}">${sub.map(e).join('　·　')}</small>`:''}</span>${tag}`,`编辑 ${t.title}`,'task-main',idk(t.id)+(S.data.settings.legend?.[t.color]?key('label',H.legendName(t.color)):''))}
+      ${button('edit-task',`${time}<span class="task-copy"><span class="task-line">${mark(t.title,t.color)}${modeSymbol(t)}${H.modules.catalog.badge(t)}</span>${sub.length?`<small class="row-meta ${clash||kind==='follow'&&t.followDate&&t.followDate<D.today()?'urgent':''}">${sub.map(e).join('　·　')}</small>`:''}</span>${tag}`,`编辑 ${t.title}`,'task-main',idk(t.id)+(S.data.settings.legend?.[t.color]?key('label',H.legendName(t.color)):''))}
       ${kind==='follow'?iconBtn('finish-follow','done',`结束跟进 · ${t.title}`,idk(t.id),'end-follow'):iconBtn('task-menu','more',`更多 · ${t.title}`,idk(t.id),'task-more',17)}
     </div>`;
   }
@@ -95,13 +102,20 @@
       const start=offset+minutes(t.start);let end=offset+minutes(t.end);
       if(end<start)end+=1440;return {id:t.id,start,end};
     });
-    for(let i=0;i<intervals.length;i++)for(let j=0;j<i;j++){
-      const a=intervals[i],b=intervals[j];
-      if(Math.min(a.end,b.end)>Math.max(a.start,b.start)){conflicts.add(a.id);conflicts.add(b.id);}
+    // Keep the earlier interval that ends last. All other overlapping
+    // earlier intervals were already marked when the later one started.
+    let furthest;
+    for(const current of intervals.sort((a,b)=>a.start-b.start)){
+      if(current.end<=current.start)continue;
+      if(furthest&&current.start<furthest.end){conflicts.add(current.id);conflicts.add(furthest.id)}
+      if(!furthest||current.end>furthest.end)furthest=current;
     }
     return conflicts;
   }
-  const dayClashes=()=>overlaps(S.data.tasks.filter(t=>Math.abs(D.diff(t.date,S.date))<=1));
+  function dayClashes(){
+    const from=D.add(S.date,-1),through=D.add(S.date,1);
+    return overlaps(S.data.tasks.filter(t=>t.date>=from&&t.date<=through));
+  }
   function quick(){
     return `<form id="quick" class="quick" autocomplete="off">${iconBtn('new-task','plus','打开详细新建窗口','','q-plus',19)}
       <textarea rows="1" maxlength="4096" name="quickTitle" aria-label="快速添加事项" placeholder="添加事项…">
@@ -116,9 +130,12 @@ ${e(S.draft)}</textarea>
     return `<section class="agenda">
       <div class="agenda-head"><div><h2>${S.date===D.today()?'今日事项':'当日事项'}</h2><span class="progress-label">${done} / ${total} 完成</span></div>
       ${tab('filter',[['all','全部'],['active','需处理'],['done','已完成']],S.filter,'filters')}</div>
+      ${H.modules.workspace.quickTools(S.date)}
+      ${H.modules.plans.day(S.date)}
+      ${H.modules.workspace.reminder(S.date)}
       ${pending.length&&S.filter!=='done'?button('nav',I('follow',16)+`<span>${pending.length} 项${S.date>D.today()?'计划跟进':'跟进已到期'}</span><span class="nudge-title">${e(pending[0].title)}</span>${I('chevr',15)}`,'查看到期跟进','nudge',key('nav','follow')):''}
       ${group('定时安排','clock',timed,'',dayClashes())}${group('自由安排','list',flex)}
-      ${selected.length?'':empty('check',total?'暂无符合条件的事项':'这一天还没有安排',total?'切换筛选可查看其他事项。':'直接在下方输入标题，或新建定时安排。')}
+      ${selected.length?'':empty('check',total?'暂无符合条件的事项':'当天暂无事项',total?'切换筛选可查看其他事项。':'直接在下方输入标题，或新建定时安排。')}
       ${quick()}</section>`;
   }
   function miniCalendar(){
@@ -127,7 +144,7 @@ ${e(S.draft)}</textarea>
     const counts=new Map();
     for(const t of S.data.tasks)counts.set(t.date,(counts.get(t.date)||0)+1);
     return `<section class="card mini-calendar">
-      <div class="card-head"><h2>${currentMonth(month)}</h2><div class="hstack">${arrow('month',-1,'上个月')}${arrow('month',1,'下个月')}</div></div>
+      <div class="card-head"><h2>${H.modules.workspace.monthTitle(month)}</h2><div class="hstack">${arrow('month',-1,'上个月')}${arrow('month',1,'下个月')}</div></div>
       <div class="cal-grid">${Array.from('一二三四五六日').map(d=>`<small>${d}</small>`).join('')}
       ${dates.map(x=>button('select-day',`<span>${+x.slice(-2)}</span>`,`${dayText(x,true)}，${counts.get(x)||0} 项`,cx('cal-d',x===D.today()&&'current',x===S.date&&'active',x.slice(0,7)!==month.slice(0,7)&&'dim',counts.get(x)&&'has'),key('date',x)+` aria-pressed="${x===S.date}"${!allowedDate(x)?' disabled':''}`)).join('')}</div>
     </section>`;
@@ -169,8 +186,9 @@ ${e(S.draft)}</textarea>
     const l=D.labels(S.date,S.data.rules);
     const ts=tasksAt(S.date).sort(sortTimed),clashes=dayClashes();
     return `<div class="wide-page">
-    ${head('日历','',button('rules',I('settings',16)+'周次与计数','','secondary'))}
-    <div class="cal-tools"><h2>${currentMonth(month)}</h2><div>${arrow('cal-month',-1,'上个月')}${button('cal-now','今天','','secondary small')}${arrow('cal-month',1,'下个月')}</div></div>
+    ${head('日历','',button('timeline-open',I('calendar',16)+'计划时间线','','secondary'))}
+    ${H.modules.workspace.calendarTools()}
+    <div class="cal-tools"><h2>${H.modules.workspace.monthTitle(month)}</h2><div>${arrow('cal-month',-1,'上个月')}${button('cal-now','今天','','secondary small')}${arrow('cal-month',1,'下个月')}</div></div>
     <section class="large-cal">
       ${weekLabels.map(d=>`<div class="col-week">周${d}</div>`).join('')}
       ${days.map(dt=>{
@@ -180,45 +198,10 @@ ${e(S.draft)}</textarea>
          <span class="cal-total">${items.length?`${items.length} 项`:rate?.extra||rate?.rating?`★${rate.rating||''}${rate.extra?'+':''}`:rate?.recovery?'休':''}</span>`,`${dayText(dt,true)}，${items.length} 项`,cx('day-block',dt===D.today()&&'current',dt.slice(0,7)!==month.slice(0,7)&&'dim',sel&&'sel'),key('date',dt)+` aria-pressed="${sel}"${!allowedDate(dt)?' disabled':''}`);
       }).join('')}
     </section>
-    <div class="cal-chosen"><div><h2>${dayText(S.date)} · 星期${wd(S.date)}</h2><small>${[l.term,l.project,l.phase].map(e).filter(Boolean).join(' · ')}</small></div><div class="jump-tools">${button('nav','查看整周','','secondary small',key('nav','week'))}${button('view-stats','本月统计','','secondary small',key('kind','month'))}${button('select-day','进入当天 '+I('arrow',15),'','subtle',key('date',S.date))}</div></div>
+    <div class="cal-chosen"><div><h2>${dayText(S.date)} · 星期${wd(S.date)}</h2>${button('rules',e([l.term,l.project,l.phase].filter(Boolean).join(' · ')||'调整所选日')+I('edit',13),'调整所选日','p3-selected-rules')}</div><div class="jump-tools">${button('nav','查看整周','','secondary small',key('nav','week'))}${button('view-stats','本月统计','','secondary small',key('kind','month'))}${button('select-day','进入当天 '+I('arrow',15),'','subtle',key('date',S.date))}</div></div>
     ${ts.map(t=>row(t,'',clashes.has(t.id))).join('')||empty('calendarPlus','尚未安排','','new-task','添加事项')}</div>`;
   }
-  function followView(){
-    const all=followups(),today=D.today();
-    const by=[['due','已到期',all.filter(t=>t.followDate&&t.followDate<=today)],['next','即将跟进',all.filter(t=>t.followDate&&t.followDate>today)],['later','日期待定',all.filter(t=>!t.followDate)]];
-    return `<div class="wide-page">${head('跟进',`共 ${all.length} 项，完成本次工作后仍可继续跟进。`)}
-      ${tab('follow-filter',[['all','全部'],...by.map(([k,label])=>[k,label])],S.followFilter,'wrap-seg')}
-      <div class="follow-list">${by.filter(([k])=>S.followFilter==='all'||S.followFilter===k).map(([k,title,items])=>group(title,k==='due'?'flag':k==='next'?'calendar':'hour',items,'follow')).join('')||empty('done','暂无待跟进的事项','编辑事项并启用「后续跟进」，它会出现在这里。')}</div></div>`;
-  }
-  function projectsView(){
-    const p=proj(S.project);
-    if(p){
-      const items=S.data.tasks.filter(t=>t.project===p.id).sort((a,b)=>a.date.localeCompare(b.date)||sortTimed(a,b));
-      return `<div class="wide-page">${button('nav',I('back',16)+'全部项目','','crumb',key('nav','projects'))}
-      ${head(p.name,p.description||'',button('edit-project',I('edit',16)+'编辑项目','','secondary',idk(p.id)))}
-      <div class="toolrow">${button('new-task',I('plus',16)+'项目事项','','primary',key('project',p.id))}</div>
-      ${group('需处理','list',items.filter(t=>!t.done||t.follow),'project')}${group('已完成，无需跟进','done',items.filter(t=>t.done&&!t.follow),'project')}
-      ${items.length?'':empty('projects','还没有项目事项')}</div>`;
-    }
-    return `<div class="wide-page">${head('项目','按项目回看不同日期的事项。',button('new-project',I('plus',17)+'新建项目','','primary'))}
-      <div class="tile-grid">${S.data.projects.map(p=>{
-        const a=S.data.tasks.filter(t=>t.project===p.id),{total,done}=tally(a);
-        return button('project',`<span class="tile-top"><span class="tile-ic c-${p.color||'none'}">${I('folder',24)}</span>${I('chevr',18)}</span>
-        <strong>${e(p.name)}</strong><span class="description">${e(p.description||'暂无描述')}</span><progress value="${done}" max="${total||1}"></progress><span class="tile-foot"><span>完成 ${done} / ${total}</span><span>跟进 ${a.filter(t=>t.follow).length}</span></span>`,p.name,'tile',idk(p.id));
-      }).join('')}</div>${S.data.projects.length?'':empty('projects','创建第一个项目')}
-      <div class="rule-link">${I('calendar',21)}<span><strong>长期计划</strong><small>学期周、项目周、阶段与每日计数</small></span>${button('rules','调整规则','','secondary small')}</div>
-    </div>`;
-  }
-  function libraryView(){
-    const categories=['全部',...new Set(S.data.refs.map(r=>r.category).filter(x=>x&&x!=='全部'))];
-    const refs=S.data.refs.filter(r=>S.refFilter==='全部'||r.category===S.refFilter).sort((a,b)=>Number(b.starred||0)-Number(a.starred||0)||(b.updated||'').localeCompare(a.updated||''));
-    return `<div class="wide-page">${head('资料库','长期资料只保留一份，各月共用。',button('new-ref',I('plus',17)+'新建资料','','primary'))}
-      ${tab('ref-filter',categories.map(t=>[t,t]),S.refFilter,'wrap-seg')}
-      <div class="tile-grid">${refs.map(r=>`<article class="tile doc-tile">
-        ${iconBtn('pin','pin',r.starred?'取消置顶':'置顶资料',idk(r.id),r.starred?'pinned':'')}
-        ${button('read-ref',`<span class="category">${e(r.category)}</span><strong>${e(r.title||'无标题')}</strong><span class="description">${e(r.body)}</span><small>${e(r.updated?.slice(0,10)||'')}</small>`,r.title,'doc-open',idk(r.id))}
-      </article>`).join('')}</div>${refs.length?'':empty('library','暂无资料','课程说明、年度目标和常用清单都可以放在这里。')}</div>`;
-  }
+  // Dedicated period, project, follow-up and reference modules own their views.
   const buckets=new WeakMap();
   const otherRow=([a,id,type,t])=>button(a,'<small>'+e(type)+'</small><span>'+e(t)+'</span>'+I('chevr',17),'','search-item',idk(id));
   function moreMatches(b){
@@ -247,9 +230,9 @@ ${e(S.draft)}</textarea>
     const clean=q.trim().normalize('NFKC').toLocaleLowerCase(),parts=clean.split(/\s+/).filter(Boolean);
     if(!clean)return `<div class="search-prompt"><p>按标题、标记、备注、项目、日期或执行方式查找。</p><div class="suggest">${['待跟进','人机协作',D.today(),'已完成'].map(x=>button('query',e(x),'','secondary small',key('value',x))).join('')}</div></div>`;
     const hit=text=>{const s=text.normalize('NFKC').toLocaleLowerCase();return parts.every(t=>s.includes(t));};
-    const ts=S.data.tasks.filter(t=>hit(fkey(t,['title','note','date','due','followDate'])+' '+fkey(proj(t.project)||{},['name'])+' '+[displayMode(t.mode).join(' '),t.done?'已完成 ✅':'未完成',t.follow?'待跟进 ↩︎':'',shortDate(t.date),t.urgency?'紧急 '+'❗'.repeat(t.urgency):'',H.legendName(t.color),t.originalMark?H.legendName(t.originalMark==='⭕'?'circle':'cross'):''].join(' '))).sort((a,b)=>b.date.localeCompare(a.date));
-    const ps=S.data.projects.filter(p=>hit(fkey(p,['name','description'])));
-    const rs=S.data.refs.filter(r=>hit(fkey(r,['category','title','body'])));
+    const ts=S.data.tasks.filter(t=>hit(fkey(t,['title','note','date','due','followDate'])+' '+fkey(proj(t.project)||{},['name'])+' '+(S.data.categories?.[t.category]?.name||'')+' '+Object.values(t.followLog||{}).map(x=>x.note).join(' ')+' '+[displayMode(t.mode).join(' '),t.done?'已完成 ✅':'未完成',t.follow?'待跟进 ↩︎':'',shortDate(t.date),t.urgency?'紧急 '+'❗'.repeat(t.urgency):'',H.legendName(t.color),t.originalMark?H.legendName(t.originalMark==='⭕'?'circle':'cross'):''].join(' '))).sort((a,b)=>b.date.localeCompare(a.date));
+    const ps=S.data.projects.filter(p=>hit(fkey(p,['name','description','goal'])+' '+Object.values(p.stages||{}).map(s=>s.name).join(' ')+' '+Object.values(p.milestones||{}).map(m=>m.title).join(' ')));
+    const rs=S.data.refs.filter(PhiLibrary3.matcher(clean,S.data));
     const days=Object.entries(S.data.daily).map(([dt,r])=>[dt,r,'日评']).concat(Object.entries(S.data.weekly).map(([dt,r])=>[dt,r,'周评'])).filter(([dt,r,label])=>hit(`${dt} ${r.note||''} ${label}`)).sort((a,b)=>b[0].localeCompare(a[0]));
     const other=[...ps.map(p=>['project',p.id,'项目',p.name]),...rs.map(r=>['read-ref',r.id,'资料',r.title]),...days.map(([d,r,k])=>[k==='日评'?'day-result':'week-result',d,d+' '+k,r.note||starText(r)||k])];
     const n=ts.length+other.length,limit=S.searchLimit||100,otherLimit=S.otherLimit||100;
@@ -261,7 +244,7 @@ ${e(S.draft)}</textarea>
     return `<p class="match-count">找到 ${n} 条结果${more||moreOther?`，当前已显示 ${Math.min(limit,ts.length)+Math.min(otherLimit,other.length)} 条`:''}</p>${group('事项','today',ts.slice(0,limit),'result')}${more}<div class="other-rows">${rows}</div>${moreOther}`;
   }
   function markup(){
-    const view={today:todayView,week:H.weekView,stats:H.statsView,calendar:calendarView,follow:followView,projects:projectsView,library:libraryView}[S.view];
+    const view={today:todayView,week:H.weekView,stats:H.statsView,calendar:calendarView,follow:H.modules.follow3.view,projects:H.modules.plans.view,library:H.modules.library3.view}[S.view];
     return `${sidebar()}<section class="workspace">${toolbar()}<div id="cloud-line" class="warning-line" aria-live="polite" hidden></div>
     <main id="main" tabindex="-1" aria-label="${nav.find(([v])=>v===S.view)?.[1]||'日程'}">${view()}</main></section>
     <nav class="bottom-nav" aria-label="移动端分区">${nav.map(navItem).join('')}</nav>`;

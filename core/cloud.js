@@ -36,7 +36,7 @@
     return nextCloud(access,head);
   }
   function create(hooks){
-    let stopped=false, timer, current, job, queued=false, nextAt=0, failCount=0;
+    let stopped=false, timer, current, job, queued=false, nextAt=0, failCount=0, progress=()=>{};
     let lastWrite=0, cache=null, choice=null, outstanding=null, blocked='',checkedAt=0;
     const {active,canApply,before,getData,commit,notify}=hooks;
     const status=(code,extra={})=>{
@@ -80,7 +80,7 @@
     function sameSession(cloud){
       if(stopped||!active()||document.hidden)return false;
       const latest=PhiVault.cloud();
-      return latest&&latest.sha===cloud.sha&&latest.rev===cloud.rev&&latest.access.token===cloud.access.token;
+      return !!latest&&equal(latest,cloud)&&Date.now()>=nextAt;
     }
     const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     function conflict(merged,head,local,answers){
@@ -122,7 +122,8 @@
       guardProgress(cloud,head);
       nextAt=0;
       cache={sha:head.sha,etag:head.etag};
-      const ownReceipt=cloud.intent&&head.receipts?.[cloud.writer]===cloud.intent.id;
+      const acceptedId=head.receipts?.[cloud.writer];
+      const ownReceipt=cloud.intent&&[cloud.intent,...(cloud.priorIntents||[])].find(i=>i.id===acceptedId);
       // Saving an observed high-water mark is necessary even if a draft or a
       // decision prevents applying that version to the currently visible editor.
       let disputed=cloud.review?.paths||[];
@@ -142,7 +143,7 @@
         let merged=local;
         // If another device edited our acknowledged revision, its edits must be
         // compared against what we actually sent, including a later local undo.
-        const ancestor=ownReceipt?cloud.intent.snapshot:cloud.base;
+        const ancestor=ownReceipt?ownReceipt.snapshot:cloud.base;
         if(!equal(local,head.state)){
           const reviewed=choice||outstanding;
           const answers=reviewed&&reviewed.sha===head.sha&&equal(reviewed.local,local)?reviewed.answers:{};
@@ -177,19 +178,44 @@
       if(Date.now()<lastWrite+SPACING){
         status('pending');return lastWrite+SPACING-Date.now();
       }
-      // An unresolved operation keeps its original identity and immutable
-      // snapshot. If GitHub already has it, the receipt above prevents replay.
-      const writer=cloud.writer||randomId();
-      const intent=cloud.intent||{id:randomId(),snapshot:structuredClone(getData())};
+      // The last request might have succeeded late. Remember each outstanding
+      // compare-and-set attempt until its base changes. Resend only the user's
+      // CURRENT contents (including a deliberate undo to the original base).
+      const writer=cloud.writer||randomId(), prior=cloud.intent;
+      const unchanged=prior&&equal(getData(),prior.snapshot);
+      const intent=unchanged?prior:{id:randomId(),snapshot:structuredClone(getData())};
+      async function beforePut(){
+        check(canContinue()&&equal(intent.snapshot,getData()),'aborted');
+        await PhiVault.assertCurrent();
+        check(canContinue()&&equal(intent.snapshot,getData()),'aborted');
+      }
       const rev=cloud.rev+1,receipts={...cloud.receipts,[writer]:intent.id};
       let packet;
-      try{packet=await PhiCloudBox.seal(cloud.access.secret,intent.snapshot,rev,receipts)}
+      try{
+        const encoder=PhiCloudBox.sealForSync||PhiCloudBox.seal;
+        packet=await encoder(cloud.access.secret,intent.snapshot,rev,structuredClone(receipts));
+      }
       catch(e){if(e.code==='too_large')throw e;check(false,'candidate')}
       if(!canContinue())return busy();
-      const newlyStaged=!cloud.intent;
+      if(snapshotHasFiles(intent.snapshot,cloud.base)){
+        check(typeof globalThis.PhiFiles?.publish==='function','candidate');
+        status('media');
+        const media={
+          async readMedia(params){progress(600000);const bytes=await api.readMedia(params);progress(600000);return bytes;},
+          async writeMedia(params){progress(600000);await api.writeMedia({...params,beforePut});progress(600000);}
+        };
+        await PhiFiles.publish(intent.snapshot,cloud.base,media,signal,beforePut);
+        progress(35000);
+        if(!canContinue())return busy();
+        status('syncing');
+      }
+      const newlyStaged=!unchanged;
+      const beforeStaging=cloud;
       if(newlyStaged){
         if(!equal(intent.snapshot,getData())){status('pending');return COMBINE;}
+        await beforePut();
         const staged={...cloud,writer,intent};
+        if(prior)staged.priorIntents=[...(cloud.priorIntents||[]),prior];
         await commit(getData(),staged,false);
         cloud=staged;
       }
@@ -198,14 +224,13 @@
       if(!canContinue())return busy();
       lastWrite=Date.now();
       let result;
-      try{result=await api.write({sha:cloud.sha,text:packet,signal})}
+      try{result=await api.write({sha:cloud.sha,text:packet,signal,beforePut})}
       catch(err){
         // A definitive rejection of a NEW operation is different from a lost
         // response. Never replay a superseded, definitely unsent edit later.
-        if(newlyStaged&&canContinue()&&(['public','identity','config','denied'].includes(err.code)||
+        if(newlyStaged&&canContinue()&&(err.beforeWrite||['public','identity','config','denied'].includes(err.code)||
             err.status>=400&&err.status<500)){
-          const updated={...cloud};delete updated.intent;
-          await commit(getData(),updated,false);
+          await commit(getData(),beforeStaging,false);
         }
         throw err;
       }
@@ -226,13 +251,14 @@
       if(e.code==='conflict'){cache=null;if(failCount++>=4){blocked='rejected';status('rejected');return POLL;}status('pending');return 800+Math.random()*850;}
       if(e.code==='rate'){
         const wait=Math.min(86400000,Math.max(e.retryAfterMs||60000,60000*(2**Math.min(failCount++,4))));
-        nextAt=Date.now()+wait;
         const meta=PhiVault.cloud();
-        if(meta&&active()){
+        const existing=Math.max(nextAt,meta?.nextAt||0);
+        nextAt=Math.max(existing,Date.now()+wait);
+        if(meta&&active()&&nextAt>existing){
           try{await commit(getData(),{...meta,nextAt},false)}
           catch{status('local');return wait}
         }
-        status('rate',{nextAt});return wait;
+        status('rate',{nextAt});return nextAt-Date.now();
       }
       if(e.code==='http'&&e.status>=400&&e.status<500){blocked='rejected';status('rejected');return POLL;}
       if(['denied','identity','public','integrity','too_large','origin','invalid_response','missing','rollback','candidate','config'].includes(e.code)){
@@ -249,10 +275,15 @@
       if(stopped||document.hidden||blocked||job)return;
       if(nextAt>Date.now()){upcoming(1);return;}
       current=new AbortController();
-      const c=current,limit=setTimeout(()=>c.abort(),35000);
+      const c=current;
+      const meta=PhiVault.cloud();
+      const longTransfer=meta&&snapshotHasFiles(meta.intent?.snapshot||getData(),meta.base);
+      let limit;
+      progress=ms=>{if(c===current&&!c.signal.aborted){clearTimeout(limit);limit=setTimeout(()=>c.abort(),ms)}};
+      progress(longTransfer?600000:35000);
       job=round(c.signal).catch(failure).then(delay=>{
         clearTimeout(limit);
-        current=null;job=null;
+        current=null;job=null;progress=()=>{};
         const rush=queued;queued=false;
         if(!stopped)upcoming(rush?Math.min(delay,300):delay);
       });
@@ -269,10 +300,17 @@
     status('syncing');upcoming(0);
     return Object.freeze({
       stop,markDirty,retry,resolve,
+      async holdRate(err){const wait=await failure(err);if(!job)upcoming(wait)},
+      remaining:()=>Math.max(0,nextAt-Date.now()),
       conflicts:()=>outstanding?structuredClone({stamp:outstanding.stamp,rows:outstanding.rows,projects:outstanding.projects}):null,
       recheck(){blocked='';failCount=0;cache=null;outstanding=null;choice=null;retry('now')},
       get busy(){return !!job}
     });
   }
-  globalThis.PhiCloud=Object.freeze({create,connect,equal,site});
+  function snapshotHasFiles(state,base){
+    return Object.entries(state?.files||{}).some(([id,item])=>{
+      const old=base?.files?.[id];return !old||old.key!==item.key||old.hash!==item.hash||old.size!==item.size;
+    });
+  }
+  globalThis.PhiCloud=Object.freeze({create,connect,equal,site,transport});
 })();

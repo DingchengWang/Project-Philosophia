@@ -118,6 +118,113 @@ function welcomeScreen(){
   });
   ready();
 }
+// All extensions operate on the same encrypted v1 data and the same edit coordinator.
+// An extension can own a panel without receiving the credential envelope.
+const modules=H.modules;
+const moduleKey=id=>String(id||'').split('-')[0];
+const byKey=id=>modules[moduleKey(id)];
+const moduleForm=form=>form?.id&&byKey(form.id);
+const savedDraftForm=form=>form?.tagName==='FORM'&&moduleForm(form)?.reopen&&
+  !['archive3','files'].includes(moduleKey(form.id));
+const namedControls=form=>[...form.elements].filter(el=>el.name&&
+  !['password','file','hidden','submit','button','reset'].includes(el.type));
+function handleModuleEvent(ev){
+  const el=ev.target;
+  const key=el.closest?.('[data-p3]')?.dataset.p3;
+  const target=modules[key]||moduleForm(el.form);
+  if(!target||S.locked||formBusy||recovering)return;
+  if(savedDraftForm(el.form)&&!['find3'].includes(moduleKey(el.form.id)))el.form.dataset.changed='1';
+  try{
+    const result=target.event?.(ev);
+    if(result?.catch)result.catch(err=>{if(el.isConnected&&!S.locked)warn(err)});
+  }catch(err){warn(err)}
+}
+H.notifyHide=(prior,next='')=>{
+  // Panels within a single workflow (e.g. backup preview → confirmation)
+  // deliberately share their pending snapshot until that workflow closes.
+  if(prior&&moduleKey(prior)!==moduleKey(next))byKey(prior)?.onHide?.();
+};
+H.filesTransport=()=>{
+  if(S.memory||S.locked||recovering||S.write==='stale')return null;
+  const phase=S.phase,account=PhiVault.cloud();
+  if(!account?.access)return null;
+  const client=PhiCloud.transport(account.access);
+  const call=method=>async(params)=>{
+    const meta=PhiVault.cloud();
+    if(S.locked||recovering||S.phase!==phase||!meta||meta.access.token!==account.access.token)
+      throw Object.assign(new Error('已停止'),{code:'aborted'});
+    const wait=Math.max(synchronizer?.remaining()||0,(meta.nextAt||0)-Date.now());
+    if(wait>0)throw Object.assign(new Error('请稍后再试'),{code:'rate',retryAfterMs:wait});
+    try{return await client[method](params)}
+    catch(err){
+      if(err.code==='rate'&&S.phase===phase&&!S.locked)await synchronizer?.holdRate(err);
+      throw err;
+    }
+  };
+  return {read:call('read'),readMedia:call('readMedia')};
+};
+function checkCapacity(next){
+  const {packet,plain}=S.memory?PhiCloudBox.checkEdit(next,null):PhiVault.checkEdit(next);
+  if(packet<=PhiCloudBox.limit)return;
+  if(typeof CompressionStream!=='function'||typeof DecompressionStream!=='function'||
+     plain>PhiCloudBox.maxPlain)
+    throw new Error('本次操作超过可同步的日程容量。请缩短范围或先导出，再减少内容。附件原件独立存放。');
+}
+function restoreStamp(){
+  if(S.locked||recovering||lockedBusy||S.draft||Object.keys(drafts).length||S.write!=='saved'||demoActive())return null;
+  if(S.memory)return 'example-'+S.phase+'-'+serial;
+  const cfg=PhiVault.cloud();
+  if(!cfg||cfg.intent||cfg.observed||cfg.review||!PhiCloud.equal(S.data,cfg.base))return null;
+  return [S.phase,serial,cfg.rev,cfg.sha].join('.');
+}
+H.restoreStamp=restoreStamp;
+H.restoreTest=async(state,stamp,prepare)=>{
+  const stale='当前日程或远端版本已有变化。请等同步完成，再重新验证备份。';
+  const active=$('#archive3-apply-form');
+  const guard=()=>{
+    if(!stamp||!active?.isConnected||S.overlay!=='archive3-preview'||stamp!==restoreStamp()||document.hidden||needsLock)
+      throw new Error(stale);
+  };
+  guard();
+  const data=structuredClone(state);
+  checkCapacity(data);
+  if(data.settings.sample!==true||data.archive3)throw new Error('只能恢复虚构日程的测试备份。');
+  const cfg=S.memory?null:PhiVault.cloud();
+  if(!await PhiCloudBox.fits(data,cfg))throw new Error('超过同步容量。');
+  guard();
+  async function fresh(){
+    guard();
+    if(S.memory)return;
+    if(navigator.onLine===false||!['synced','syncing','waiting'].includes(S.cloud.code))throw new Error('请联网并确认同步完成后恢复。');
+    const ctl=new AbortController(),limit=setTimeout(()=>ctl.abort(),30000);
+    try{
+      const remote=await H.filesTransport().read({signal:ctl.signal});
+      if(!remote||remote.sha!==cfg.sha)throw new Error(stale);
+      const verified=await PhiCloudBox.open(cfg.access.secret,remote.text);
+      if(!PhiCloud.equal(verified.state,cfg.base)||verified.rev!==cfg.rev)throw new Error(stale);
+      await PhiVault.assertCurrent();
+    }finally{clearTimeout(limit)}
+    guard();
+  }
+  await fresh();
+  if(prepare){await prepare();await fresh()}
+  guard();
+  // Only the short, atomic local commit excludes interaction. A failed commit
+  // must leave the previous in-memory board, editor and history untouched.
+  lockedBusy=true;active.inert=true;
+  try{
+    if(!S.memory)await PhiVault.save(data);
+    historyStack.push(S.data);
+    if(historyStack.length>16)historyStack.shift();
+    serial++;S.data=data;S.write='saved';
+    S.project='';S.refFilter='全部';H.resetStatsScope();S.statsDay='';
+    modules.library3.reset?.();
+    hide({restore:false});render(true);
+    if(!S.memory){synchronizer?.markDirty();localUpdated()}
+    toast(S.memory?'已在临时示例中恢复':'已恢复测试日程，等待同步',true);
+    return true;
+  }finally{active.inert=false;lockedBusy=false;maybeLock()}
+};
 const entry=new URLSearchParams(location.search);
 let landing=entry.get('view')||'today';
 function initialSection(){
@@ -125,12 +232,13 @@ function initialSection(){
   landing='';
   const date=entry.get('date');
   if(target&&allowedDate(date))S.date=S.month=date;
-  if(target==='week'||target==='stats'){
+  if(H.nav.some(([name])=>name===target)){
     S.view=target;
     S.periodKind=entry.get('period')==='month'?'month':'week';
   }
   render(true);
   if(target==='sync')H.status();
+  if(target==='tools')H.modules.workspace.home();
 }
 function watchChanges(){
   if(S.memory||watcher||typeof PhiWatch==='undefined')return;
@@ -227,16 +335,18 @@ function change(message,mutate,{keepSheet=false,undo=true}={}){
   if(S.locked||lockedBusy||recovering)return;
   if(demoActive()){toast('示例趋势只读，请先返回本机记录。');return;}
   const previous=S.data, next=structuredClone(previous);
-  mutate(next);
-  try{PhiSchema.validate(next);if(!S.memory)PhiCloudBox.validateState(next)}catch(err){if(S.overlay)formError(err.message);else toast(err.message);return;}
+  try{mutate(next);checkCapacity(next)}catch(err){if(S.overlay)formError(err.message);else toast(err.message);return;}
   if(undo){
     historyStack.push(previous);
     const max=previous.tasks.length>2000?3:16;
     if(historyStack.length>max)historyStack.shift();
   }else historyStack.length=0;
   if(!keepSheet)hide({restore:false});
-  S.data=next;render();
-  if(S.memory){toast(message,undo);return true;}
+  S.data=next;
+  if(S.project&&!proj(S.project))S.project='';
+  if(S.statsProject?.startsWith('p:')&&!proj(S.statsProject.slice(2)))S.statsProject='';
+  render();
+  if(S.memory){serial++;toast(message,undo);return true;}
   clearToast();
   const saved=persist(),version=serial,epoch=S.phase;
   saved.then(()=>{if(serial===version&&epoch===S.phase&&S.write==='saved'&&!S.locked)toast(message,undo);});
@@ -272,14 +382,17 @@ function go(view,project=''){
   if(view==='today')setDate(D.today());
   if(view==='calendar')S.month=S.date;
   if(view==='week')S.weekFilter='all';
-  if(view==='stats'){S.statsSource='local';S.graphEnd='';S.statsLimit=24;S.statsDay='';S.statsProject='';}
+  if(view==='stats'){S.statsSource='local';S.graphEnd='';S.statsLimit=24;S.statsDay='';H.resetStatsScope();}
   if(view!=='stats')S.statsSource='local';
+  for(const module of Object.values(modules))module.onNav?.(view);
   S.view=view;S.filter='all';S.followFilter='all';S.refFilter='全部';S.project=project;S.query='';
   render(true);
 }
 function displayLock(error='',canRetry=false){
+  composing=false;compositionEnd=-1000;
   stopCloud();
-  hide({restore:false});clearToast();historyStack.length=0;drafts={};S.data=null;S.draft='';S.query='';S.statsProject='';S.statsSource='local';S.statsDay='';S.graphEnd='';S.statsBeforeDemo=null;S.statsLimit=24;S.pending=null;S.inspect=null;S.refFilter='全部';S.project='';
+  hide({restore:false});clearToast();historyStack.length=0;drafts={};S.data=null;S.draft='';S.query='';H.resetStatsScope();S.statsSource='local';S.statsDay='';S.graphEnd='';S.statsBeforeDemo=null;S.statsLimit=24;S.pending=null;S.inspect=null;S.refFilter='全部';S.project='';
+  for(const module of Object.values(modules))module.reset?.();
   S.locked=true;app.inert=false;S.phase++;serial++;S.view='today';S.date=S.month=D.today();S.visibleGroups={};
   app.innerHTML=`<main class="lockpage"><section class="unlock">
    <img src="./assets/brand.svg" width="54" height="54" alt=""><strong lang="el">Φιλοσοφία</strong>
@@ -297,10 +410,20 @@ function displayLock(error='',canRetry=false){
 // Only the supported editor fields can enter a temporary session. Never keep a password or a file.
 function captureEditor(){
   const form=$('.sheet-form',overlay);
-  if(!form||!['task-form','project-form','ref-form','rules-form','review-form','template-form','legend-form','effort-form'].includes(form.id))return null;
-  const values=[...form.elements].filter(el=>el.name&&!['password','file','hidden'].includes(el.type))
-    .map(el=>({name:el.name,type:el.type,value:el.value,checked:!!el.checked}));
-  return {effort:H.captureEffort?.(form)||null,type:form.id,id:form.dataset.id||'',scope:form.dataset.scope||'',day:form.dataset.date||'',
+  if(!form||!savedDraftForm(form)&&!['task-form','project-form','ref-form','rules-form','review-form','template-form','legend-form','effort-form'].includes(form.id))return null;
+  const positions=new Map();
+  const values=namedControls(form).map(el=>{
+    const k=JSON.stringify([el.name,el.type]),index=positions.get(k)||0;
+    positions.set(k,index+1);
+    // Native controls hide a partially typed date/time/number behind an empty
+    // value. Preserve the last usable value instead of turning that into a clear.
+    const partial=!!el.validity?.badInput;
+    const value=partial?(el.dataset.lastComplete??el.defaultValue??''):el.value;
+    return {name:el.name,type:el.type,index,value,checked:!!el.checked,...(partial?{partial:true}:{}),
+      ...(el.multiple&&el.selectedOptions?{selected:[...el.selectedOptions].map(o=>o.value)}:{})};
+  });
+  const extra=moduleForm(form)?.capture?.(form)||null;
+  return {extra,effort:H.captureEffort?.(form)||null,type:form.id,id:form.dataset.id||'',scope:form.dataset.scope||'',day:form.dataset.date||'',
     kind:form.dataset.kind||'',source:form.dataset.base||'',quick:form.dataset.quick||'',dirty:form.dataset.changed||'',series:form.dataset.series||'off',configured:form.dataset.configured||'',skipped:form.dataset.skipped||'',values,
     inspect:form.id==='review-form'?S.inspect:null,scroll:$('.sheet-body',overlay).scrollTop};
 }
@@ -309,23 +432,37 @@ function restoreEditor(draft){
   const id=draft.id;
   switch(draft.type){
     case 'effort-form':H.effortForm(id,draft.day);break;
-    case 'task-form':H.taskForm(id);break;
+    case 'task-form':{
+      const initial=Object.fromEntries(draft.values.filter(x=>['category','project'].includes(x.name)||x.name==='date'&&allowedDate(x.value)).map(x=>[x.name,x.value]));
+      H.taskForm(id,initial);break;
+    }
     case 'project-form':H.projectForm(id);break;
     case 'ref-form':H.refForm(id);break;
     case 'rules-form':H.rulesForm(draft.scope,JSON.parse(draft.source).from);break;
     case 'review-form':H.review(draft.kind,draft.day);break;
     case 'template-form':H.manageAction('template-settings',{dataset:{}});break;
     case 'legend-form':H.manageAction('legend-settings',{dataset:{}});break;
-    default:return;
+    default:{
+      const source=byKey(draft.type);
+      if(!source?.reopen)return;
+      source.reopen(draft.extra);break;
+    }
   }
   const form=$('.sheet-form',overlay);
   if(!form||form.id!==draft.type)return;
   form.dataset.changed=draft.dirty;
-  for(const {name,type,value,checked} of draft.values){
-    if(type==='radio'&&!checked)continue;
-    const el=form.elements.namedItem(name);
+  const byName=new Map();
+  for(const el of namedControls(form)){
+    const k=JSON.stringify([el.name,el.type]);
+    if(!byName.has(k))byName.set(k,[]);
+    byName.get(k).push(el);
+  }
+  for(const {name,type,value,checked,index,selected} of draft.values){
+    const matches=byName.get(JSON.stringify([name,type]))||[];
+    const el=(type==='radio'&&matches.find(x=>x.value===value))||matches[index||0];
     if(!el)continue;
-    if(type==='checkbox')el.checked=checked;
+    if(type==='checkbox'||type==='radio')el.checked=checked;
+    else if(selected){for(const opt of el.options)opt.selected=selected.includes(opt.value)}
     else el.value=value;
   }
   if(form.id==='task-form'){
@@ -343,7 +480,12 @@ function restoreEditor(draft){
   }
   H.restoreEffort?.(form,draft.effort);
   if(form.id==='rules-form')H.previewRules(form);
+  if(form.id==='task-form')modules.catalog?.restored?.(form);
+  moduleForm(form)?.restored?.(form,draft.extra);
+  form.dataset.changed=draft.dirty;
   $('.sheet-body',form).scrollTop=draft.scroll;
+  if(draft.values.some(v=>v.partial)||draft.effort?.incomplete)
+    H.toast('锁定前有未填完整的日期、时间或数字，已保留最近的完整值。请核对后再保存。');
 }
 function mask(){document.documentElement.classList.add('obscured')}
 function unmask(){
@@ -355,18 +497,32 @@ function freezePayload(){
     data:S.data,write:S.write,draft:S.draft,drafts,editor:captureEditor(),
     date:S.date,view:S.view,project:S.project,month:S.month,metric:S.metric,
     periodKind:S.periodKind,statsProject:S.statsProject,statsDay:S.statsDay,
-    weekFilter:S.weekFilter,weekStyle:S.weekStyle
+    statsCategory:S.statsCategory,statsMode:S.statsMode,statsGroup:S.statsGroup,
+    weekFilter:S.weekFilter,weekStyle:S.weekStyle,followFilter:S.followFilter
   };
 }
 function securityEligible(){
   return !S.memory&&!S.locked&&!recovering&&!lockedBusy&&!formBusy&&!parked&&
     S.write!=='pending';
 }
+function detachedWithDrafts(hold){
+  const lines=draftSummary(hold);
+  watcher?.stop();watcher=null;recovering=false;shadowFallback=null;parked=false;
+  stopCloud();PhiVault.lock();S.protected=false;
+  displayLock('此设备已在另一窗口解除配对。请重新打开后再连接。',true);
+  if(!lines.length)return;
+  const box=document.createElement('label');
+  box.className='field';
+  box.innerHTML='<span>未提交的输入 · 可复制后重新打开</span><textarea readonly rows="6"></textarea>';
+  box.querySelector('textarea').value=lines.join('\n\n');
+  $('#unlock').before(box);
+}
 async function sealAfterChange(err){
   if(!securityEligible())return;
-  if(err.detached){stopCloud();PhiVault.lock();S.write='stale';updateStoreUI();toast('本机已解除配对。此页保留未提交草稿，请先复制。');return;}
+  if(err.detached)return detachedWithDrafts(freezePayload());
   if(!err.protected)return;
   lockedBusy=true;
+  modules.archive3.reset?.();modules.files.onHide?.();
   mask();
   try{
     if(demoActive())H.leaveExample();
@@ -382,7 +538,7 @@ async function sealAfterChange(err){
 }
 // An encrypted draft based on a different revision is never applied on top of
 // a newer collection. Give its owner a read-only copy until they choose to leave.
-function showRecovery(hold){
+function draftSummary(hold){
   const draftsHere={...hold.drafts};
   if(hold.draft)draftsHere[hold.date]=hold.draft;
   const fields=hold.editor?.values?.filter(x=>x.value&&(!['checkbox','radio'].includes(x.type)||x.checked))||[];
@@ -393,7 +549,14 @@ function showRecovery(hold){
     const effort=hold.editor.effort?.rows?.map(([date,m])=>`${date}　${m} 分钟`).join('\n');
     if(effort)summary.push(effort);
     if(hold.editor.inspect)summary.push('评分　'+H.starText(hold.editor.inspect));
+    const extra=byKey(hold.editor.type)?.recoveryText?.(hold.editor.extra,hold.data);
+    if(extra)summary.push(extra);
+    if(hold.editor.type==='repeat-rule-form'&&hold.editor.extra?.skip)summary.push('跳过的日期　'+hold.editor.extra.skip);
   }
+  return summary;
+}
+function showRecovery(hold){
+  const summary=draftSummary(hold);
   recovering=true;S.write='stale';
   app.innerHTML=`<main class="lockpage"><section class="unlock recovery-page">
     <h1>旧页草稿 · 只读</h1>
@@ -408,7 +571,7 @@ function showRecovery(hold){
 async function lock(){
   if(S.locked||!S.protected){needsLock=false;unmask();return}
   if(lockedBusy||formBusy){needsLock=true;mask();return}
-  lockedBusy=true;mask();
+  lockedBusy=true;mask();modules.archive3.reset?.();modules.files.onHide?.();
   try{
     await latest;
     if(recovering){recovering=false;parked='changed';displayLock('旧页草稿仍在本机临时加密区。');return;}
@@ -458,7 +621,7 @@ async function unlock(form){
         displayLock('暂时无法核对本机口令状态，已保留草稿。请稍后重试。');
         return;
       }
-      if(credential?.detached){PhiVault.lock();parked=false;S.protected=false;displayLock('此设备已解除配对。',true);return;}
+      if(credential?.detached)return detachedWithDrafts(prior);
       if(credential?.protected){
         try{await PhiVault.parkChanged(prior)}catch{shadowFallback=prior;}
         parked='changed';
@@ -478,7 +641,7 @@ async function unlock(form){
     if(readOnly)showRecovery(prior);
     else if(prior){
       drafts=prior.drafts;
-      for(const key of ['metric','periodKind','statsProject','statsDay','weekStyle','weekFilter'])if(prior[key]!==undefined)S[key]=prior[key];
+      for(const key of ['metric','periodKind','statsProject','statsDay','statsCategory','statsMode','statsGroup','weekStyle','weekFilter','followFilter'])if(prior[key]!==undefined)S[key]=prior[key];
       Object.assign(S,{date:prior.date,month:prior.month,view:prior.view,project:prior.project,draft:prior.draft});
       render(true);restoreEditor(prior.editor);
       if(S.write!=='saved')toast('此页尚未保存。请先创建备份，再处理版本冲突。');
@@ -563,8 +726,14 @@ document.addEventListener('click',async ev=>{
   if(b.classList.contains('veil')&&ev.target!==b)return;
   if(demoActive()&&['new-task','new-project','undo','search'].includes(a)){toast('示例趋势只读，请先返回本机记录。');return;}
   if(demoActive()&&['settings','status','tour'].includes(a)){H.leaveExample();render();}
-  if(['original-day','duplicate','delete-task','delete-project','delete-ref'].includes(a)&&!confirmLeave())return;
+  if(['settings','original-day','duplicate','delete-task','delete-project','delete-ref','repeat-from-task','timeline-open','follow3-log'].includes(a)&&!confirmLeave())return;
   try{
+    const mod=byKey(a);
+    if(mod?.action){
+      if(demoActive()&&a!=='reflection-open')return toast('示例趋势只读，请先返回本机记录。');
+      if(demoActive()){H.leaveExample();render();}
+      await mod.action(a,b);return;
+    }
     if(viewAction(a,b))return;
     if(H.periodAction?.(a,b))return;
     if(H.cloudAction(a,b))return;
@@ -592,12 +761,15 @@ document.addEventListener('submit',async ev=>{
       case 'review-form':H.submitReview(form);break;
       case 'project-form':
       case 'ref-form':H.submitResource(form);break;
-      default:await H.manageSubmit(form);
+      default:if(moduleForm(form)?.submit)await moduleForm(form).submit(form);else await H.manageSubmit(form);
     }
   }catch(err){if(err.code==='STALE')handleSaveError(err);if(form.isConnected)warn(err)}
   finally{if(send)send.disabled=false;delete form.dataset.busy;if(protectOperation){formBusy=false;form.inert=false;overlay.removeAttribute('aria-busy');maybeLock()}}
 });
 document.addEventListener('input',ev=>{
+  if(ev.target.matches('input:is([type=date],[type=time],[type=datetime-local],[type=month],[type=number])')&&
+     !ev.target.validity.badInput&&ev.target.value)ev.target.dataset.lastComplete=ev.target.value;
+  handleModuleEvent(ev);
   const el=ev.target;
   if(el.form?.matches('#task-form,#effort-form'))H.taskAction('effort-input',el);
   if(el.form?.matches('#task-form,#effort-form,#project-form,#ref-form,#review-form,#rules-form,#template-form,#legend-form'))el.form.dataset.changed='1';
@@ -611,8 +783,10 @@ document.addEventListener('input',ev=>{
   if(el.closest('#rules-form')&&el.name!=='from')H.previewRules(el.form);
 });
 document.addEventListener('change',ev=>{
+  handleModuleEvent(ev);
   const el=ev.target,form=el.form;
-  if(el.id==='stats-project'){H.chooseStatsProject(el.value);return;}
+  if(form?.id==='task-form'&&el.name==='project')modules.catalog?.refresh(form);
+  if(['stats-project','stats-category','stats-mode'].includes(el.id)){H.chooseStatsScope(el.id.slice(6),el.value);return;}
   if(el.id==='stats-day'){S.statsDay=el.value;S.statsLimit=24;render();return;}
   if(!form)return;
   if(form.id==='task-form'||form.id==='effort-form')H.taskAction('effort-input',el);
@@ -644,25 +818,33 @@ document.addEventListener('keydown',ev=>{
   const isInput=ev.target.matches('input,select,textarea,[contenteditable=true]');
   if(key==='Escape'&&S.overlay){ev.preventDefault();if(confirmLeave())hide();return;}
   if(S.overlay&&key==='Tab'){
-    const focusables=$$('button:not(:disabled),input:not(:disabled),textarea,select,a[href],summary',overlay).filter(n=>n.getClientRects().length&&!n.closest('[hidden]')&&n.tabIndex>=0);
+    const focusables=$$('button:not(:disabled),input:not(:disabled),textarea,select,a[href],summary,[tabindex="0"]:not(:disabled)',overlay).filter(n=>n.getClientRects().length&&!n.closest('[hidden]')&&n.tabIndex>=0);
     if(!focusables.length)return;
     const first=focusables[0],last=focusables.at(-1);
     if(ev.shiftKey&&(document.activeElement===first||!focusables.includes(document.activeElement))){ev.preventDefault();last.focus();}
     else if(!ev.shiftKey&&(document.activeElement===last||!focusables.includes(document.activeElement))){ev.preventDefault();first.focus();}
     return;
   }
+  if(key==='Enter'&&ev.target.form?.id==='task-form'&&['catalogTemplateName','catalogCategoryName'].includes(ev.target.name)){
+    ev.preventDefault();if(performance.now()-compositionEnd>90)modules.catalog?.enter?.(ev.target);return;
+  }
   if(ev.target.matches('#quick textarea')&&key==='Enter'&&!ev.shiftKey){
     ev.preventDefault();if(performance.now()-compositionEnd>90)ev.target.form.requestSubmit();return;
   }
-  if(S.overlay&&command&&key==='Enter'&&ev.target.form){ev.preventDefault();ev.target.form.requestSubmit();return;}
-  if(demoActive()&&!S.overlay&&((command&&['z','k'].includes(key.toLowerCase()))||!isInput&&['n','/'].includes(key.toLowerCase()))){
+  if(S.overlay&&command&&key==='Enter'&&ev.target.form){
+    ev.preventDefault();
+    if(ev.target.closest('button')||ev.target.form.id==='archive3-apply-form')return;
+    ev.target.form.requestSubmit();return;
+  }
+  if(demoActive()&&!S.overlay&&((command&&['z','k'].includes(key.toLowerCase()))||!isInput&&['n','/','p'].includes(key.toLowerCase()))){
     ev.preventDefault();toast('示例趋势只读，请先返回本机记录。');return;
   }
-  if(!S.overlay&&command&&key.toLowerCase()==='k'){ev.preventDefault();H.search();return}
+  if(!S.overlay&&command&&key.toLowerCase()==='k'){ev.preventDefault();if(ev.shiftKey)modules.find3?.home();else H.search();return}
   if(isInput||S.overlay||ev.altKey)return;
   if(command&&key.toLowerCase()==='z'&&!ev.shiftKey){ev.preventDefault();undo();return;}
   if(command)return;
   if(key==='/'&&!ev.shiftKey){ev.preventDefault();H.search();}
+  if(key.toLowerCase()==='p'){ev.preventDefault();modules.workspace?.home();return}
   if(key.toLowerCase()==='w'){ev.preventDefault();go('week');return}
   if(key.toLowerCase()==='g'){ev.preventDefault();go('stats');return}
   if(key.toLowerCase()==='n'){ev.preventDefault();H.taskForm();}
@@ -727,13 +909,38 @@ function adjustWindow(){
 }
 window.visualViewport?.addEventListener('resize',adjustWindow);
 window.visualViewport?.addEventListener('scroll',adjustWindow);
+function installedFeatures(){
+  return typeof PhiCloudBox.checkEdit==='function'&&typeof PhiVault.checkEdit==='function'&&typeof H.resetStatsScope==='function'&&typeof PhiSample.showcase==='function'&&['catalog','repeat','plans','library3','follow3','reflection','timeline','find3','archive3','files','workspace']
+    .every(name=>typeof modules[name]?.action==='function')&&
+    ['PhiCatalog','PhiRepeat','PhiPlans','PhiLibrary3','PhiReflection','PhiFollow3','PhiFilesMeta']
+      .every(name=>typeof globalThis[name]?.validate==='function')&&
+    ['PhiTimeline','PhiFind3','PhiFiles','PhiFilesCrypto','PhiFilesStore','PhiFilesSync','PhiFilesImport',
+    'PhiFilesPreview','PhiFilesTiff','PhiArchive3','PhiArchivePreview','PhiArchiveData','PhiArchiveFiles']
+      .every(name=>!!globalThis[name]);
+}
 async function start(){
   if(!isSecureContext||window.top!==window||new URL('./',location.href).href!==PhiCloud.site){
     app.textContent='请使用独立的 HTTPS 测试入口打开日程。';return;
   }
+  if(!installedFeatures()){
+    app.innerHTML='<main class="lockpage"><section class="unlock"><h1>部分程序文件还未载入</h1><p>本机记录保持不变。请联网后重新打开，再继续编辑。</p><button type="button" class="primary" id="load-again">重新载入</button></section></main>';
+    $('#load-again').onclick=()=>location.reload();return;
+  }
   setFrame();
   if(typeof PhiOffline!=='undefined')PhiOffline.start(state=>{S.cache=state;updateStoreUI()});
   try{
+    if(entry.get('demo')==='3'){
+      // Open a self-contained, disposable board even on a paired device.
+      // No vault inspection, credentials, cloud transport or change watcher.
+      S.memory=true;
+      try{
+        S.data=PhiSchema.validate(await PhiSample.showcase());S.phase++;S.locked=false;
+        initialSection();onSync({code:'demo',checkedAt:0});
+      }catch{
+        app.innerHTML='<main class="lockpage"><section class="unlock"><h1>示例日程未能打开</h1><p>请联网重新载入。配对日程保持原样。</p><a href="./">返回应用</a></section></main>';
+      }
+      return;
+    }
     const stored=allowedStorage?await PhiVault.inspect():{available:false};
     S.memory=!stored.available;S.protected=!!stored.protected;
     if(stored.protected)return displayLock();

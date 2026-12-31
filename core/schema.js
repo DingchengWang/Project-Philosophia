@@ -92,7 +92,7 @@
     // an editable slot. An earlier end time indicates the following day.
     check(!values.end || (values.start && values.start !== values.end), '自定义模板的起止时间无效。');
     for (const key of ['id', 'title', 'date', 'due', 'done', 'follow', 'followDate', 'note',
-      'completedAt', 'completedOn', 'workLog', 'originalMark']) {
+      'completedAt', 'completedOn', 'workLog', 'originalMark', 'followLog', 'seriesId', 'seriesDate', 'seriesException']) {
       check(!Object.hasOwn(values, key), '自定义模板中不能包含事项内容或状态。');
     }
   }
@@ -168,6 +168,10 @@
     reviews(state.weekly, weekly, '周评');
     checkRules(state.rules);
     checkSettings(state.settings);
+    for (const validator of ['PhiCatalog','PhiRepeat','PhiPlans','PhiLibrary3','PhiReflection','PhiFollow3','PhiFilesMeta']){
+      const module=globalThis[validator];
+      if(module?.validate)module.validate(state);
+    }
     return state;
   }
 

@@ -1,0 +1,79 @@
+/* Follow-up filters and grouped task lists. */
+.f3>.page-head{margin-bottom:17px}
+.f3 .f3-filters,.f3 .f3-bottom,:is(.f3,.f3-edit) .f3-meta{
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0
+}
+.f3 .f3-filter{
+  max-width:100%;min-height:40px;padding:6px 12px;border:1px solid var(--edge);border-radius:11px;
+  color:var(--pine);font-size:.86rem;font-weight:550
+}
+.f3 .f3-count{
+  padding:1px 6px;min-width:1.45rem;border-radius:12px;text-align:center;background:var(--tint);
+  color:var(--pine);font-size:.77rem;font-variant-numeric:tabular-nums;font-weight:550
+}
+.f3 .f3-filter.active{background:var(--pine);border-color:var(--pine);color:white;font-weight:620}
+.f3 .f3-filter.active .f3-count{background:#ffffff26;color:inherit}
+.f3 .f3-group{margin-top:24px}
+.f3 .f3-group>h2{display:flex;align-items:center;gap:8px;margin-bottom:9px;font-size:1rem;color:var(--deep)}
+.f3 .f3-list{border:1px solid var(--line);border-radius:var(--curve);background:var(--paper)}
+.f3 .f3-card{position:relative;padding:8px 10px 11px;min-width:0}
+.f3 .f3-card+.f3-card{border-top:1px solid var(--line)}
+.f3 .f3-card.f3-urgent::before{
+  content:"";position:absolute;inset:16px auto 16px 0;width:3px;border-radius:0 3px 3px 0;background:var(--red)
+}
+.f3 .f3-row{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:start}
+.f3 .f3-row :is(.tick,.ib){width:44px;height:44px;margin:0;border-radius:9px}
+.f3 .f3-row .tick:not([aria-pressed=true])::before{border-color:#798e83}
+.f3 .f3-task{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-height:44px;
+  padding:9px 6px 7px;text-align:left;border-radius:9px
+}
+.f3 .f3-title{font-size:.96rem;line-height:1.65;padding-inline-end:4px}
+:is(.f3,.f3-edit) .f3-title .symbols{max-width:calc(100% - 6px);flex-wrap:wrap}
+:is(.f3,.f3-edit) .f3-meta{
+  gap:2px 13px;color:#50675d;font-size:.8rem;line-height:1.58;font-variant-numeric:tabular-nums
+}
+:is(.f3,.f3-edit) .f3-meta>span{min-width:0;max-width:100%}
+:is(.f3,.f3-edit) .f3-alert{color:#a0392e;font-weight:600}
+.f3 .f3-bottom{margin-inline:50px 8px;gap:4px 8px}
+.f3 .f3-bottom button{max-width:100%;min-height:38px}
+.f3 .f3-bottom .text-button{padding-inline:8px}
+.f3 .f3-latest{
+  display:block;flex:1 1 12rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:7px 10px;border-radius:8px;text-align:left;color:#476457;background:var(--soft);font-size:.83rem
+}
+
+/* Keep long journals in the editor's existing scroll area. */
+.f3-edit{display:grid;grid-template-columns:minmax(0,1fr);gap:15px;min-width:0;overflow-wrap:anywhere}
+.f3-edit h3{color:var(--deep);font-size:.98rem;line-height:1.55;padding-inline-end:4px}
+.f3-edit h3+.f3-meta{margin-top:-10px}
+.f3-edit .pair{grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr))}
+.f3-edit .inline-tools{margin:-9px 0 0;justify-content:flex-start;gap:4px 8px}
+.f3-edit .inline-tools button{min-height:38px;max-width:100%;padding-inline:8px}
+.f3-edit .help{margin:0;color:#50675d}
+.f3-edit .inline-tools:not([hidden])+.help{margin-top:-10px}
+.f3-edit .f3-history{border-top:1px solid var(--line);padding-top:16px}
+.f3-edit .f3-history ol{margin:12px 0 0 5px;padding:0;list-style:none}
+.f3-edit .f3-history li{position:relative;padding:0 0 17px 16px;border-inline-start:1px solid var(--edge)}
+.f3-edit .f3-history li:last-child{border-color:transparent;padding-bottom:0}
+.f3-edit .f3-history li::before{
+  content:"";position:absolute;top:.47rem;left:-4.5px;width:8px;height:8px;border-radius:50%;background:var(--pine)
+}
+.f3-edit .f3-history :is(time,small){font-size:.81rem;font-variant-numeric:tabular-nums;color:#50675d}
+.f3-edit .f3-history time{color:var(--pine);font-weight:600}
+.f3-edit .f3-history p{white-space:pre-wrap;line-height:1.65;font-size:.9rem;margin-block:3px}
+:is(.f3,.f3-edit) :is(button,input,textarea,select):focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+
+@container device (max-width:720px){
+  .f3 .f3-group{margin-top:19px}
+  .f3 .f3-card{padding:5px 4px 10px}
+  .f3 .f3-task{padding-inline:2px}
+  .f3 .f3-bottom{margin-inline:10px}
+  .f3 .f3-filter,.f3 .f3-bottom button,.f3-edit .inline-tools button{min-height:44px}
+}
+@container device (max-width:480px){
+  .f3 .f3-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .f3 .f3-filter{padding-inline:6px}
+  .f3 .f3-latest{flex-basis:100%}
+  .f3 .f3-bottom button:not(.f3-latest){flex:1 1 auto;padding-inline:6px}
+}

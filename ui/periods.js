@@ -7,7 +7,7 @@
   const time=x=>W.span(x);
   const metricString=(k,n)=>W.text(k,n);
   const isoLabel=d=>`${shortDate(d)} 周${wd(d)}`;
-  const labelOf=(k,s)=>`${k==='scheduled'?'排定':k==='effort'?'实记':W.titles[k]} ${metricString(k,s[k])}`;
+  const labelOf=(k,s)=>`${k==='scheduled'?'排定':k==='effort'?'实记':W.titles[k]} ${s.hasData?metricString(k,s[k]):'未记录'}`;
   const openDate=(iso,html,action='select-day',label='',css='')=>button(action,html,label||dayText(iso,true),css,key('date',iso)+(allowedDate(iso)?'':' disabled'));
   function firstDay(p){return W.clamp(p.start)}
   function heading(period,stats=false){
@@ -54,7 +54,7 @@
   function compactDayRow(t,clash){
     return `<div class="${cx('task','board-task',t.done&&'done')}" data-task="${e(t.id)}">
       ${button('toggle',t.done?I('check',14):'',(t.done?'标为未完成 · ':'完成 · ')+t.title,'tick',idk(t.id)+` aria-pressed="${!!t.done}"`)}
-      ${button('edit-task',`${t.start?`<small class="board-time">${e(H.timeSpan(t))}</small>`:''}<span>${mark(t.title,t.color)}${H.modeSymbol(t)}</span>${clash?'<small class="urgent">时段重叠</small>':''}`,`编辑 ${t.title}`,'board-main',idk(t.id))}
+      ${button('edit-task',`${t.start?`<small class="board-time">${e(H.timeSpan(t))}</small>`:''}<span>${mark(t.title,t.color)}${H.modeSymbol(t)}${H.modules.catalog.badge(t)}</span>${clash?'<small class="urgent">时段重叠</small>':''}`,`编辑 ${t.title}`,'board-main',idk(t.id))}
       ${iconBtn('task-menu','more',`更多 · ${t.title}`,idk(t.id),'task-more',16)}
     </div>`;
   }
@@ -98,7 +98,8 @@
   function weekView(){
     const p=W.period(S.date), full=W.summarize(W.index(S.data),p);
     const board=S.weekStyle==='board';
-    const clashes=H.overlaps(S.data.tasks.filter(t=>t.date>=D.add(p.start,-1)&&t.date<=D.add(p.end,1)));
+    const from=D.add(p.start,-1),through=D.add(p.end,1);
+    const clashes=H.overlaps(S.data.tasks.filter(t=>t.date>=from&&t.date<=through));
     const labels=D.labels(S.date,S.data.rules);
     const weekLabel=[labels.term,labels.project,labels.phase].filter(Boolean).join(' · ');
     const weekMini='<div class="wk-sticky">'+p.dates.map(d=>openDate(d,'<span>'+wd(d)+'</span> <b>'+d.slice(-2)+'</b>','week-jump','跳至 '+dayText(d,true),'jump-date'+(d===S.date?' picked':''))).join('')+button('week-top',I('up',16),'回到周记顶部','up-week')+'</div>';
@@ -110,6 +111,7 @@
       </div>${weeklyStrip(full)}</div>
       ${weekMini}
       <div class="week-toolbar"><h2>七日安排</h2>
+        ${button('find3-home',I('list',15)+'批量','本周批量修改','week-shortcut',key('week',S.date)+key('kind','task'))}
         ${tab('week-filter',[['all','全部'],['active','需处理'],['done','已完成']],S.weekFilter,'filters')}
         ${button('view-stats',I('stats',16)+'查看统计','查看本周统计','week-shortcut week-to-stats',key('kind','week'))}
       </div>
@@ -119,9 +121,22 @@
       </div>
     </div>`;
   }
+  const grouping={project:'项目',category:'分类',mode:'执行方式'};
+  const scopeKeys={project:'statsProject',category:'statsCategory',mode:'statsMode'};
+  function resetStatsScope(){
+    S.statsProject=S.statsCategory=S.statsMode='';
+    S.statsGroup='project';
+  }
   function statsData(){
-    if(S.statsSource!=='demo')return S.data;
-    return PhiSample.create(D.today());
+    const data=S.statsSource==='demo'?PhiSample.create(D.today()):S.data;
+    if(S.statsCategory.startsWith('c:')&&!Object.hasOwn(data.categories||{},S.statsCategory.slice(2)))S.statsCategory='';
+    if(S.statsProject.startsWith('p:')&&!data.projects.some(x=>'p:'+x.id===S.statsProject))S.statsProject='';
+    if(!S.statsCategory&&!S.statsMode)return data;
+    // Filter tasks before merging time intervals across the remaining categories.
+    const tasks=data.tasks.filter(t=>
+      (!S.statsCategory||S.statsCategory===(t.category?'c:'+t.category:'unassigned'))&&
+      (!S.statsMode||S.statsMode===(t.mode||'unassigned')));
+    return {...data,tasks};
   }
   function scope(data){
     return S.statsProject===''?'':S.statsProject==='unassigned'?null:
@@ -146,15 +161,16 @@
   }
   function statCard(report,k){
     const active=S.metric===k;
-    const sub={
+    const value=report.hasData?metricString(k,report[k]):'未记录';
+    const sub=!report.hasData?'本期无匹配事项':{
       planned:report.planned?`已勾选 ${report.doneInPlan} 项`:'按计划日期',
       completed:report.estimated?`${report.estimated} 项按计划日推定`:'按完成日期',
       scheduled:report.overlap?`去重 ${report.overlap} 分钟`:`${new Set(report.entries.scheduled.map(r=>r.task.id)).size} 项含时段`,
       effort:report.effort==null?'尚未填写':`${report.loggedDays} 天 · ${report.timeRows} 笔记录`
     }[k];
     return button('metric',`<span class="metric-key">${I(imgs[k],16)}${W.titles[k]}</span>
-      <b>${e(metricString(k,report[k]))}</b><small>${e(sub)}</small>`,
-      `查看${W.titles[k]}，${metricString(k,report[k])}`,cx('metric',active&&'on'),key('metric',k)+` aria-pressed="${active}"`);
+      <b>${e(value)}</b><small>${e(sub)}</small>`,
+      `查看${W.titles[k]}，${value}`,cx('metric',active&&'on'),key('metric',k)+` aria-pressed="${active}"`);
   }
   const chartN=()=>S.periodKind==='month'?6:8;
   function chart(index,current){
@@ -184,14 +200,39 @@
       ${compareText(current,index)}
     </section>`;
   }
+  function choicesFor(data){
+    return {
+      project:[['','所有项目'],...data.projects.map(p=>['p:'+p.id,p.name]),['unassigned','未归项目']],
+      category:[['','所有分类'],...Object.entries(data.categories||{}).map(([id,c])=>['c:'+id,c.name]),['unassigned','未分类']],
+      mode:[['','执行方式'],...Object.entries(H.modes).map(([k,[symbol,name]])=>[k||'unassigned',`${symbol} ${name}`.trim()])]
+    };
+  }
   function statsFilter(data){
-    return `<label class="period-project">${I('folder',16)}<select aria-label="筛选统计项目" id="stats-project">${H.options([['','所有项目'],...data.projects.map(p=>['p:'+p.id,p.name]),['unassigned','未归项目']],S.statsProject)}</select></label>`;
+    return `<div class="stat-scope">${Object.entries(choicesFor(data)).map(([key,opts])=>
+      `<label class="period-project"><select aria-label="筛选统计${grouping[key]}" id="stats-${key}">${H.options(opts,S[scopeKeys[key]])}</select></label>`).join('')}</div>`;
+  }
+  function scopeTitle(data){
+    return Object.entries(choicesFor(data)).filter(([key])=>key==='project'||S[scopeKeys[key]])
+      .map(([key,opts])=>opts.find(([value])=>value===S[scopeKeys[key]])?.[1]).filter(Boolean).join(' · ');
   }
   function distribution(report,data){
     const rows=new Map(),projectMap=new Map(data.projects.map(p=>[p.id,p]));
+    const group=S.statsGroup,legend=grouping[group];
+    const groupOf=t=>{
+      if(group==='category'){
+        const c=t.category&&data.categories?.[t.category];
+        return c?['c:'+t.category,c.name,c.defaults?.color||'mint']:['unassigned','未分类','none'];
+      }
+      if(group==='mode'){
+        const [sym,name]=H.displayMode(t.mode);
+        return [t.mode||'unassigned',`${sym} ${name}`.trim(),({ai:'blue',mix:'mint',manual:'purple'})[t.mode]||'none'];
+      }
+      const p=projectMap.get(t.project);
+      return p?['p:'+p.id,p.name,p.color||'none']:['unassigned','未归项目','none'];
+    };
     for(const r of report.entries[S.metric]){
-      const p=projectMap.get(r.task.project),id=p?'p:'+p.id:'unassigned';
-      if(!rows.has(id))rows.set(id,{id,name:p?.name||'未归项目',color:p?.color||'none',total:0,slots:new Map()});
+      const [id,name,color]=groupOf(r.task);
+      if(!rows.has(id))rows.set(id,{id,name,color,total:0,slots:new Map()});
       const line=rows.get(id);
       if(S.metric!=='scheduled')line.total+=S.metric==='effort'?r.minutes:1;
       else{
@@ -210,9 +251,10 @@
     const groups=[...rows.values()].sort((a,b)=>b.total-a.total);
     const sum=groups.reduce((t,x)=>t+x.total,0);
     return `<section class="work-breakdown">
-      <div class="chart-heading"><h2>按项目</h2>${S.statsProject?button('stats-unfilter','查看全部','','week-shortcut'):''}</div>
-      ${groups.length?`<div class="break-stack">${groups.map(g=>button('stats-focus',`<span class="break-title">${H.dot(g.color)}<span>${e(g.name)}</span><b>${e(metricString(S.metric,g.total))}</b></span><span class="break-track"><i class="c-${g.color}" style="width:${sum?g.total/sum*100:0}%"></i></span>`,g.name+'，'+metricString(S.metric,g.total),'break-line',key('project',g.id))).join('')}</div>`:'<p class="period-hint">这个时段尚无对应记录。</p>'}
-      <p class="period-hint">${S.metric==='scheduled'&&sum>(report.scheduled||0)?'项目间时段有重叠，总时长已去重。':S.metric==='effort'?'只统计本人填入的分钟数。':'点项目可筛选趋势和下方明细。'}</p>
+      <div class="chart-heading"><h2>按${legend}</h2>${S.statsProject||S.statsCategory||S.statsMode?button('stats-unfilter','清除筛选','','week-shortcut'):''}</div>
+      ${tab('stats-group',Object.entries(grouping),group,'stats-groups')}
+      ${groups.length?`<div class="break-stack">${groups.map(g=>button('stats-focus',`<span class="break-title">${H.dot(g.color)}<span>${e(g.name)}</span><b>${e(metricString(S.metric,g.total))}</b></span><span class="break-track"><i class="c-${g.color}" style="width:${sum?g.total/sum*100:0}%"></i></span>`,g.name+'，'+metricString(S.metric,g.total),'break-line',key('project',g.id)+key('group',group))).join('')}</div>`:'<p class="period-hint">这个时段尚无对应记录。</p>'}
+      <p class="period-hint">${S.metric==='scheduled'&&sum>(report.scheduled||0)?'不同'+legend+'的时段有重叠，总时长已去重。':S.metric==='effort'?'只统计本人填入的分钟数。':'点'+legend+'可筛选趋势和下方明细。'}</p>
     </section>`;
   }
   function statsRow(entry,data,readOnly){
@@ -220,7 +262,7 @@
     const detail=k==='effort'?W.span(entry.minutes):k==='scheduled'?`${W.clock(entry.from)}–${W.clock(entry.to)}`:k==='completed'?
       entry.source==='planned'?'按计划日推定':entry.source==='timestamp'?'按原时间戳':'已完成':H.timeSpan(t)||'自由安排';
     const info=`<span class="stat-item-day">${isoLabel(entry.date)}</span><span class="stat-item-title">${mark(t.title,t.color)}${H.modeSymbol(t)}
-      ${p?`<small>${e(p.name)}</small>`:''}</span><span class="stat-detail">${e(detail)}</span>`;
+      ${[p?.name,data.categories?.[t.category]?.name].filter(Boolean).map(x=>`<small>${e(x)}</small>`).join('')}</span><span class="stat-detail">${e(detail)}</span>`;
     return `<div class="stat-row" data-stat-row="${e(t.id)}" data-on="${entry.date}">
       ${readOnly?`<div class="stat-info">${info}</div>`:button('edit-task',info,`编辑 ${t.title}`,'stat-info',idk(t.id))}
       ${readOnly?'':iconBtn('effort','clock',`记用时 · ${t.title}`,idk(t.id)+key('date',entry.date),'stat-clock',16)}
@@ -256,8 +298,9 @@
       ${heading(p,true)}
       <div class="stat-tools">${statsFilter(data)}
         <div class="scope-tools">
+         ${readOnly?'':button('reflection-open',I('star',15)+'记录回顾','按月、学期和年回顾','week-shortcut')}
          ${readOnly?button('stats-data','返回本机记录','','secondary small',key('value','local')):
-           button('stats-data','试看示例趋势','','week-shortcut',key('value','demo'))}
+           S.memory?'':button('stats-data','试看示例趋势','','week-shortcut',key('value','demo'))}
          ${readOnly?'':button('stats-open',S.periodKind==='week'?'查看周记 '+I('arrow',15):'进入月历 '+I('arrow',15),'','week-shortcut')}
         </div>
       </div>
@@ -272,7 +315,7 @@
     const data=statsData(),p=W.period(S.date,S.periodKind);
     const map=W.index(data,scope(data)),current=S.graphEnd?W.period(S.graphEnd,S.periodKind):p;
     const series=W.history(map,current,chartN());
-    const month=S.periodKind==='month',scopeName=scope(data)===''?'所有项目':scope(data)===null?'未归项目':data.projects.find(v=>v.id===scope(data))?.name;
+    const month=S.periodKind==='month',scopeName=scopeTitle(data);
     const title=month?'逐月对比':'逐周对比';
     const rows=series.map(s=>{
       const label=month?s.label:`${fullShort(s.start)}–${s.start.slice(0,4)===s.end.slice(0,4)?shortDate(s.end):fullShort(s.end)}`;
@@ -313,8 +356,10 @@
     if(!allowedDate(value))return H.toast('已到可选日期边界。');
     H.setDate(value);resetChart();S.weekFilter='all';H.render(true);
   }
-  function chooseStatsProject(value){
-    S.statsProject=value;resetChart(false);H.render();
+  function chooseStatsScope(key,value){
+    if(!Object.hasOwn(scopeKeys,key))return;
+    S[scopeKeys[key]]=value;resetChart(false);H.render();
+    $('#stats-'+key)?.focus({preventScroll:true});
   }
   function submitPeriod(form){
     const v=new FormData(form).get('iso');
@@ -357,17 +402,21 @@
       case 'stats-mode':if(S.periodKind!==v){S.periodKind=v;resetChart();H.render(true)}break;
       case 'stats-data':{
         if(v==='demo'){
-          const {date,statsDay,periodKind,statsProject,metric,graphEnd,statsLimit}=S;
-          S.statsBeforeDemo={date,statsDay,periodKind,statsProject,metric,graphEnd,statsLimit};
-          S.statsSource='demo';S.statsProject='';resetChart();H.setDate(D.today());
+          const {date,statsDay,periodKind,statsProject,statsMode,statsCategory,statsGroup,metric,graphEnd,statsLimit}=S;
+          S.statsBeforeDemo={date,statsDay,periodKind,statsProject,statsMode,statsCategory,statsGroup,metric,graphEnd,statsLimit};
+          S.statsSource='demo';resetStatsScope();resetChart();H.setDate(D.today());
         }else leaveExample();
         H.render(true);break;
       }
       case 'fill-logs':S.metric='planned';resetChart(false);H.render();break;
       case 'stats-info':infoSheet();break;
       case 'stats-table':tableSheet();break;
-      case 'stats-focus':chooseStatsProject(S.statsProject===b.dataset.project?'':b.dataset.project);break;
-      case 'stats-unfilter':chooseStatsProject('');break;
+      case 'stats-focus':{
+        const k=b.dataset.group||'project';
+        chooseStatsScope(k,S[scopeKeys[k]]===b.dataset.project?'':b.dataset.project);break;
+      }
+      case 'stats-group':if(Object.hasOwn(grouping,v)){S.statsGroup=v;H.render()}break;
+      case 'stats-unfilter':S.statsProject=S.statsCategory=S.statsMode='';resetChart(false);H.render();break;
       case 'metric':S.metric=b.dataset.metric;S.statsLimit=24;H.render();break;
       case 'compare-open':case 'period-bar':{
         if(action==='compare-open')H.hide();
@@ -398,5 +447,5 @@
     if(nav)nav.inert=!hidden;
   }
   document.addEventListener('scroll',ev=>{if(ev.target.id==='main'&&S.view==='week')updatePinned()},true);
-  Object.assign(H,{leaveExample,updatePinned,weekView,statsView,periodAction,submitPeriod,chooseStatsProject});
+  Object.assign(H,{leaveExample,updatePinned,weekView,statsView,periodAction,submitPeriod,chooseStatsScope,resetStatsScope});
 })();

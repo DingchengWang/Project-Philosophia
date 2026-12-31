@@ -401,3 +401,18 @@
  .wk-sticky .jump-date span{display:none}
  .wk-sticky .jump-date b{font-size:17px}
 }
+
+/* The selectors apply to all four measures and the comparison sheet. */
+.stat-scope{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;flex:1 1 355px;max-width:512px;min-width:0}
+.stat-scope .period-project{padding:0 5px;min-width:0}
+.stat-scope .period-project select{max-width:100%;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.stats-groups{display:flex;max-width:100%;margin:10px 0 7px}
+.stats-groups button{min-height:31px;flex:auto;font-size:.78rem;padding:3px 6px}
+.stats-page .stat-item-title small+small{margin-left:5px}
+@container device (max-width:760px){
+  .stat-scope{max-width:none;gap:5px}
+  .stat-scope .period-project{padding:0 3px}
+  .stat-scope .period-project select{padding-inline:2px;font-size:.78rem}
+  .scope-tools{justify-content:space-between;width:100%}
+  .stats-groups button{min-height:35px}
+}

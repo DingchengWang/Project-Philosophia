@@ -6,7 +6,7 @@ const line=(a,ic,title,caption,attrs='',css='')=>button(a,`${I(ic,20)}<span><str
 const weak=()=>S.memory||!crypto?.subtle;
 function search(){
   S.query='';S.searchLimit=100;S.otherLimit=100;
-  sheet('search','搜索',`<label class="finder">${I('search',19)}<input type="search" aria-label="搜索全部内容" autocomplete="off" placeholder="输入标题、标记、日期或关键词…" id="search-input"></label><div id="matches">${H.searchResults('')}</div>`,{cls:'finder-sheet',focus:'#search-input'});
+  sheet('search','搜索',`<label class="finder">${I('search',19)}<input type="search" aria-label="搜索全部内容" autocomplete="off" placeholder="输入标题、标记、日期或关键词…" id="search-input"></label>${button('find3-home',I('list',17)+'高级筛选与批量修改','','secondary small p3-search-advanced')}<div id="matches">${H.searchResults('')}</div>`,{cls:'finder-sheet',focus:'#search-input'});
 }
 function cacheText(){
   const status=S.cache?.status;
@@ -19,19 +19,24 @@ function settings(){
   const description=S.memory?'当前仅临时演示。退出示例后修改消失。':'此设备自动同步到私有测试仓库。传输前先在本机加密。请只写入虚构内容。';
   const names=S.data;
   sheet('settings','设置与备份',`<div class="info-card"><span>${I('shield',19)}${e(H.storeLabel())} · <span id="cache-status">${e(offline)}</span></span><p>${description}</p><small>${names.tasks.length} 条事项　${names.projects.length} 个项目　${names.refs.length} 份资料</small></div>
-    ${line('tour','info','使用说明','快速录入、周记、统计和同步。')}
+    ${line('tour','info','使用说明','日程、计划、记录、附件和同步。')}
     <h3 class="sheet-label">本机与隐私</h3>
     ${S.protected?line('lock','lock','立即锁定','需要本机口令才能重新打开。'):''}
     ${line('password','shield',S.protected?'管理本机口令':'设置本机口令',S.protected?'切到后台 1 分钟后重新解锁。':S.memory?'请先配对这台设备。':'当前会自动解锁，同一浏览器可读取日程。',blocked)}
     ${line('status','sync',S.memory?'如何配对':'同步与设备',S.memory?'返回配对入口。':'查看最近一次同步、重新授权或解除本机配对。')}
     <h3 class="sheet-label">计划与输入</h3>
+    ${line('workspace-open','projects','计划工具','统一管理模板、重复安排、项目、附件和回顾。')}
+    ${line('catalog-open','list','分类与模板','配置常用属性、多个模板和项目默认值。')}
+    ${line('repeat-home','repeat','重复安排','按日、工作日、每周或每月生成，保留单次例外。')}
+    ${line('timeline-open','calendar','计划时间线','管理历次起点和单日校正，预览未来周次。')}
     ${line('rules','calendar','周次与计数','分别设置学期、项目、阶段和三组日期计数。')}
     ${line('legend-settings','flag','颜色与标记','为五种优先色及 ⭕、❌ 设置含义。')}
-    ${line('template-settings','copy','自定义模板',S.data.settings.quickTemplate?'已设置。调整预填值或清除模板。':'只预填常用属性，名称仍由你输入。')}
+    ${line('template-settings','copy','单个快捷模板',S.data.settings.quickTemplate?'已设置。调整预填值或清除模板。':'只预填常用属性，名称仍由你输入。')}
     <h3 class="sheet-label">导出与备份</h3>
+    ${line('archive3-open','download','备份与归档','包含附件的加密备份、恢复预览与结构化归档。')}
     ${line('export-month','book','月度阅读版','导出不含长期资料的明文 HTML，离线阅读。')}
-    ${line('export-full','download','创建完整加密备份','包含全部事项、记录、规则、项目和文字资料。',blocked)}
-    <p class="help">Φιλοσοφία · v0.3.1 · 三端同步测试<br>真实资料未经迁移。清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
+    ${line('export-full','download','仅备份日程','加密保存事项、记录和附件清单，不含附件原件。',blocked)}
+    <p class="help">Φιλοσοφία · v0.4.0 · Phase III 功能测试<br>真实资料未经迁移。清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
 }
 function status(){H.cloudStatus()}
 const marks=['blue','pink','orange','purple','mint','circle','cross'];
@@ -47,24 +52,27 @@ function legendSettings(){
   <p>✅　本次完成　　↩︎　仍需跟进</p><p>“★”　独立额外星</p></div>`,{form:'legend-form',back:'settings',save:'保存标记'});
 }
 function tour(){
-  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v0.3.1</strong><p>三端同步测试，只使用虚构日程。通过配对入口连接相同的测试仓库。</p></div>
+  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v0.4.0</strong><p>Phase III 仅使用虚构日程和虚构附件。配对后，各设备自动同步。临时示例与已配对的日程相互独立。</p></div>
   <div class="tour-lines">
   <h3>快速记录</h3><p>在今日页底部写一行，按回车或点发送。粘贴多行后，可以拆成多条。标题里的日期和斜杠保持原样。</p>
+  <h3>分类、模板和重复安排</h3><p>点顶部的四格图标打开「计划工具」。将常用的项目、优先色、时段和执行方式存为模板，设为常用后可在今日页直接套用。重复安排可预览、跳过或单独改动某一天。</p>
   <h3>快速标记</h3><p>点事项旁的「···」可直接改标记。点名称打开详情，分别设置时段和截止时间。「完成并跟进」保留本次完成记录，同时加入跟进页。</p>
-  <h3>看整周，再比较工作量</h3><p>进入「周记」查看周一到周日的所有安排，在清单和分栏间切换。整周共用一篇周记和周评。点「统计」比较各周、各月，点指标、柱形或日期核对事项。</p>
+  <h3>看整周，再比较工作量</h3><p>进入「周记」查看周一到周日的所有安排，在清单和分栏间切换。整周共用一篇周记和周评。点「统计」比较各周、各月，可按项目、分类和执行方式筛选。点指标、柱形或日期核对事项。只有你填入的实际分钟数计入「本人用时」。</p>
+  <h3>长期记录</h3><p>在「项目」录入分阶段目标和里程碑。在「资料库」用 # 标题分段，勾选清单或转成事项。打开「记录回顾」查看月、学期或年内的评分、起床、跑步和恢复日。</p>
+  <h3>附件与归档</h3><p>事项、项目和资料可以关联同一份附件。每份原件限 20 MiB，其他设备首次打开原件需要联网。到「备份与归档」导出阅读版、结构化数据或含原件的加密备份。</p>
   <h3>自动同步</h3><p>本机保存后会自动上传密文。离线改动先留在这台设备，重新联网并打开应用后再传。若多台设备同时更改同一内容，可在「同步与设备」里选择要保留的版本。</p>
   <h3>跨月与阶段</h3><p>点日期跳转。点日期下方的周次或计数，可选择只改当天，或从这天开始推算。日评和周评各自记录。</p>
   <h3>安装应用</h3><p>先在 Safari 中添加到主屏幕或程序坞，从新图标打开后再配对。浏览器和安装后的应用可能各自保存数据。</p>
-  <h3>键盘</h3><p>⌘ K 搜索　 N 新建　 T 今天　 W 周记　 G 统计　 ← → 相邻日期<br>⌘ 回车 提交表单　 ⌘ Z 撤销最近修改</p>
+  <h3>键盘</h3><p>⌘ K 搜索　 ⇧⌘ K 高级筛选　 P 计划工具　 N 新建　 T 今天　 W 周记　 G 统计　 ← → 相邻日期<br>⌘ 回车 提交表单　 ⌘ Z 撤销最近修改</p>
   </div>`,{footer:button('settings','设置与备份','','secondary')+button('dismiss','开始体验','','primary')});
 }
 
 function settingsTemplate(){
   const x=S.data.settings.quickTemplate||{};
-  sheet('template-settings','自定义模板',`${select('项目','project',[['','不关联'],...S.data.projects.map(p=>[p.id,p.name])],x.project)}
+  sheet('template-settings','快捷设置',`${select('项目','project',[['','不关联'],...S.data.projects.map(p=>[p.id,p.name])],x.project)}
     <div class="pair">${input('开始时间','start',x.start,'time')}${input('结束时间','end',x.end,'time')}</div>${H.colors(x.color)}
     <div class="pair">${select('紧急程度','urgency',[[0,'无'],[1,'!'],[2,'!!'],[3,'!!!']],x.urgency||0)}${select('执行方式','mode',Object.keys(H.modes).map(k=>[k,H.modes[k][1]]),x.mode||'')}</div>
-    <p class="help">新建事项时点「自定义」套用。模板不会带入上次的任务名称、完成状态、截止日期或跟进。</p>`,{form:'template-form',back:'settings',extra:S.data.settings.quickTemplate?button('rm-template','移除模板','','text-button destructive'):''});
+    <p class="help">新建事项时点「快捷设置」套用。模板不会带入上次的任务名称、完成状态、截止日期或跟进。</p>`,{form:'template-form',back:'settings',extra:S.data.settings.quickTemplate?button('rm-template','移除模板','','text-button destructive'):''});
 }
 function password(){
   if(weak())return;

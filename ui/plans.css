@@ -1,0 +1,69 @@
+/* Project overview and detail */
+.plans>.page-head{margin-bottom:18px}
+.plans>.page-head>div{min-width:0;flex-wrap:wrap}
+.plans-tile .plans-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-line;line-height:1.65;color:#51675e;font-size:.86rem}
+.plans-tile .tile-foot{flex-wrap:wrap;gap:4px 12px}
+.plans-meta,.plans-jumps,.plans-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;min-width:0}
+.plans-meta{color:#49675c;font-size:.81rem;font-variant-numeric:tabular-nums}
+.plans-hero .plans-meta:empty{display:none}
+.plans-tile .plans-meta{margin-top:auto}
+.plans-progress{display:grid;grid-template-columns:minmax(0,1fr) fit-content(65%);gap:12px;align-items:center;color:var(--pine);font-size:.8rem;font-variant-numeric:tabular-nums}
+.plans-progress progress{appearance:none;-webkit-appearance:none;border:0;border-radius:6px;background:#dde9e1;width:100%;min-width:0;height:6px;margin:0;accent-color:var(--pine)}
+.plans-progress progress::-webkit-progress-bar{border-radius:6px;background:#dde9e1}
+.plans-progress progress::-webkit-progress-value{border-radius:6px;background:#39775e}
+.plans-progress progress::-moz-progress-bar{border-radius:6px;background:#39775e}
+.plans-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;padding:19px 22px;background:#f2f7f2;border:1px solid #dbe8de;border-radius:var(--curve)}
+.plans-top,.plans-heading{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.plans-top h2,.plans-heading h2{color:var(--deep);font-size:1.02rem}
+.plans-goal{font-size:.95rem;line-height:1.7;white-space:pre-wrap}
+.plans-next{width:100%;text-align:left;justify-content:flex-start;min-height:42px;padding:10px 13px;background:var(--paper);color:var(--pine);border:1px solid var(--edge);border-radius:10px;font-size:.88rem;font-weight:560}
+.plans-next>span{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0}
+.plans-next small{font-size:.8rem;font-weight:480}
+.plans-next span+.ic{margin-left:auto}
+.plans-jumps{margin-top:14px}
+.plans-section{margin-top:25px}
+.plans-heading{margin-bottom:9px}
+.plans-muted{font-size:.85rem;color:#5b7066;line-height:1.6}
+
+/* Milestones and the compact list on the day view */
+.plans-list{border:1px solid var(--line);border-radius:14px}
+.plans-row{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:12px 15px;overflow-wrap:anywhere}
+.plans-row+.plans-row{border-top:1px solid var(--line)}
+.plans-list>.plans-row:first-child{border-top-left-radius:13px;border-top-right-radius:13px}
+.plans-list>.plans-row:last-child{border-bottom-left-radius:13px;border-bottom-right-radius:13px}
+.plans-row.is-current{background:#f4f8f4;box-shadow:inset 3px 0 #478469}
+.plans-main{display:flex;flex-direction:column;align-items:flex-start;gap:3px;flex:1 1 min(15rem,calc(100% - 54px));min-width:0;text-align:left}
+.plans-link,.plans-link .plans-main{flex:1 1 0}
+.plans-link{justify-content:space-between;border-radius:8px;min-height:44px}
+.plans-main b{font-weight:570;font-size:.92rem;line-height:1.55}
+.plans-main small,.plans-heading small{font-size:.79rem;color:#5b7066;font-variant-numeric:tabular-nums}
+.plans-main p{white-space:pre-wrap;color:#40554c;font-size:.86rem;line-height:1.6}
+.plans-row.is-late .plans-main small{color:#a1372c;font-weight:550}
+.plans-actions{justify-content:flex-end;margin-left:auto;gap:5px}
+.plans-actions .text-button{padding-inline:7px;border-radius:8px}
+.plans-toggle{flex:none;width:40px;min-height:40px;position:relative;border-radius:9px;color:white}
+.plans-toggle::before{content:"";width:18px;height:18px;border:1.5px solid #849a8e;border-radius:6px}
+.plans-toggle:is([aria-pressed=true],[aria-checked=true])::before{background:var(--pine);border-color:var(--pine)}
+.plans-toggle .ic{position:absolute;color:white}
+.plans-day{margin:16px 0;min-width:0}
+.plans-day .plans-heading{justify-content:flex-start;gap:8px;margin-bottom:4px}
+.plans-day .plans-heading h2{font-size:.87rem}
+.plans-day .plans-row{padding:3px 0;gap:5px}
+.plans-day .plans-main{padding:6px;gap:1px}
+.plans-day .plans-main b{font-size:.88rem}
+.plans-day details>summary{cursor:pointer;width:fit-content;max-width:100%;min-height:40px;margin-top:4px;padding:10px 12px;border-radius:9px;background:#edf5ef;color:var(--pine);font-size:.81rem;font-weight:550}
+:is(.plans,.plans-day) :is(button,summary):focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+
+.plans-sheet .sheet-header>div>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.plans-form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.plans-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11.75rem),1fr));gap:14px}
+.plans-form .plans-confirm:not([hidden]){display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:9px;padding:12px 14px;border-radius:12px;background:#fff3ed;color:#923d30}
+.plans-confirm p{flex-basis:100%;font-size:.86rem;line-height:1.65;white-space:pre-wrap}
+@container device (max-width:720px){
+  .plans-hero{padding:14px;gap:9px}
+  .plans-section{margin-top:19px}
+  .plans-list .plans-row{padding:9px 11px;gap:4px 6px}
+  .plans-actions{gap:4px}
+  .plans-actions .ib,.plans-toggle{width:44px;min-height:44px}
+  :is(.plans-actions,.plans-heading,.plans-top,.plans-meta,.plans-jumps) button{min-height:40px}
+}

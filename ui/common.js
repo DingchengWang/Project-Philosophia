@@ -6,12 +6,12 @@
   const S={
     data:null,date:D.today(),month:D.today(),view:'today',project:'',device:'mac',
     filter:'all',followFilter:'all',refFilter:'全部',query:'',draft:'',locked:true,memory:false,protected:false,
-    weekStyle:'list',periodKind:'week',metric:'planned',graphEnd:'',statsLimit:24,statsDay:'',statsProject:'',statsSource:'local',weekFilter:'all',
+    weekStyle:'list',periodKind:'week',metric:'planned',graphEnd:'',statsLimit:24,statsDay:'',statsProject:'',statsCategory:'',statsMode:'',statsGroup:'project',statsSource:'local',weekFilter:'all',
     phase:0,visibleGroups:{},hasUndo:false,write:'saved',cache:null,overlay:'',inspect:null,pending:null,focusBefore:null
   };
   const nav=[['today','今日'],['week','周记'],['calendar','日历'],['stats','统计'],['follow','跟进'],['projects','项目'],['library','资料库']];
   const colorNames={none:'无高亮',blue:'蓝色',pink:'粉色',orange:'橙色',purple:'紫色',mint:'薄荷绿'};
-  const modes={ai:['√','完全由 AI 辅助'],mix:['√/','人机协作'],manual:['/','人工完成'],'':['','未指定']};
+  const modes={ai:['√','完全由 AI 辅助'],mix:['√/','人机协作'],manual:['/','全人工'],'':['','未指定']};
   const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const uid=()=>globalThis.crypto?.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const cx=(...items)=>items.filter(Boolean).join(' ');
@@ -59,5 +59,5 @@ ${e(value)}</textarea></label>`;
   const countNames=()=>S.data.settings.counterNames||['计数 A','计数 B','计数 C'];
   const mark=(text,color)=>`<span class="highlight c-${color||'none'}">${e(text)}</span>`;
   const uidLabel=(type='')=>`p-${type}-${uid()}`;
-  globalThis.Phi={D,I,S,nav,sizes,colorNames,modes,e,uid,cx,$,$$,key,button,iconBtn,options,input,area,select,tab,check,dateParts,wd,dayText,shortDate,daysOfWeek,asDate,find,proj,tasksAt,followups,dueFollow,colors,stars,starText,empty,head,currentMonth,idk,dateAttrs,fkey,tally,displayMode,sortTimed,countNames,mark,uidLabel,allowedDate,fullShort,legendName};
+  globalThis.Phi={modules:Object.create(null),D,I,S,nav,sizes,colorNames,modes,e,uid,cx,$,$$,key,button,iconBtn,options,input,area,select,tab,check,dateParts,wd,dayText,shortDate,daysOfWeek,asDate,find,proj,tasksAt,followups,dueFollow,colors,stars,starText,empty,head,currentMonth,idk,dateAttrs,fkey,tally,displayMode,sortTimed,countNames,mark,uidLabel,allowedDate,fullShort,legendName};
 })();

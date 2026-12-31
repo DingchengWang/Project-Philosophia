@@ -172,7 +172,80 @@
       ['随手记','日程标记约定','√　完全由 AI 辅助\n√/　人机协作\n/　人工完成\n↩︎　需要继续跟进\n\n勾选只代表本次已完成。标题里的日期、数字和斜杠原样保留。',true]
     ];
     sampleRefs.forEach(([category,title,body,starred],i)=>refs.push({id:`r${i+1}`,category,title,body,starred,updated:add(date,-i)}));
+    // The calendar begins on a Tuesday and may end midweek. Clip the
+    // example tail, while preserving a boundary week's Monday review key.
+    if(date<'1902-01-01'||date>'2199-11-01'){
+      const visible=d=>d>='1901-01-01'&&d<='2199-12-31';
+      initial.tasks=tasks.filter(t=>visible(t.date));
+      for(const task of initial.tasks){
+        if(task.due&&!visible(task.due.slice(0,10)))task.due='';
+        if(task.followDate&&!visible(task.followDate))task.followDate='';
+      }
+      for(const d of Object.keys(daily))if(!visible(d))delete daily[d];
+      for(const d of Object.keys(weekly))if(!visible(d)&&d!=='1900-12-31')delete weekly[d];
+      for(const r of refs)if(!visible(r.updated))r.updated=date;
+    }
     return initial;
   }
-  globalThis.PhiSample={create};
+  // Explicitly requested, ephemeral examples only. This function never receives
+  // a paired snapshot and the example attachment uses only the in-memory store.
+  async function showcase(){
+    const day=today(), after=n=>add(day,n), data=create(day);
+    data.categories={
+      exchange:{name:'讨论',defaults:{mode:'manual'}},
+      focus:{name:'专注工作',defaults:{mode:'mix'}},
+      reading:{name:'阅读',defaults:{project:'p1',mode:'manual'}},
+      outside:{name:'运动',defaults:{mode:'manual'}}
+    };
+    for(const t of data.tasks){
+      const category=/例会|讨论|读书会|交流|等[待]?反馈/.test(t.title)?'exchange':
+        /读|文献|论文|讲义|综述/.test(t.title)?'reading':
+        /步行|慢跑|散步|拉伸|骑车/.test(t.title)?'outside':
+        /整理|复习|核对|预习|练习|检查|更新|报告/.test(t.title)?'focus':'';
+      if(category)t.category=category;
+    }
+    data.templates={
+      note:{name:'阅读笔记',title:'阅读并整理笔记',category:'reading',project:'p1',mode:'manual',favorite:true,
+        note:'写下一条结论和一个尚待核对的问题。'},
+      recap:{name:'会后整理',title:'整理讨论纪要',category:'focus',mode:'mix',favorite:true},
+      run:{name:'午后慢跑',title:'慢跑',mode:'manual',category:'outside',project:'p4',start:'16:30',end:'17:00'}
+    };
+    Object.assign(data.projects[0],{
+      status:'active',goal:'围绕一个问题完成阅读、交流和小组汇报。',startDate:after(-21),endDate:after(21),
+      stages:{
+        reading:{name:'选题与阅读',from:after(-21),to:after(-8),n:1},
+        discuss:{name:'组内讨论',from:after(-7),to:after(6),n:1,note:'每周核对两篇阅读记录。'},
+        report:{name:'汇报与复盘',from:after(7),to:after(21),n:1}
+      },
+      milestones:{
+        choice:{title:'确定选题',date:after(-12),done:true},
+        outline:{title:'完成汇报提纲',date:after(4),done:false},
+        talks:{title:'读书会展示',date:after(14),done:false}
+      },defaults:{mode:'manual',category:'reading'}
+    });
+    PhiFollow3.apply(data.tasks[3],{date:day,action:'schedule',next:after(2),note:'第一版提纲已送出，等同伴核对图表。'});
+    const rule={kind:'weekly',interval:1,start:after(1),end:after(49),monthly:'clamp',weekdays:[1,4],skip:{},
+      template:{title:'回看本周阅读卡片',start:'16:00',end:'16:30',mode:'manual',color:'mint',category:'reading',
+        project:'p1',note:'补充还需要查证的出处。',urgency:0,dueTime:''}};
+    PhiRepeat.apply(data,PhiRepeat.plan(data,'reading-week',rule));
+    Object.assign(data.refs[2],{
+      project:'p3',tasks:['demo8'],tags:['归档','每月'],starred:true,
+      body:'# 月末检查\n核对遗漏的跟进事项，再导出本月的可阅读版本。\n\n# 备份抽查\n重新打开备份，核对文件名和一项跨月任务。',
+      checklist:{
+        verify:{text:'核对本月跟进记录',done:true,order:0},
+        export:{text:'导出月度阅读版',done:false,order:1},
+        backup:{text:'备份本周文件',done:false,order:2,task:'demo8'}
+      }
+    });
+    Object.assign(data.refs[1],{project:'p1',tasks:['demo1','demo3'],tags:['阅读','讨论']});
+    const {kind,start,end,key,label}=PhiReflection.period(data,'month',month(day,-1));
+    data.reflections={[key]:{kind,start,end,label,note:'固定在例会后整理纪要，减少了遗漏。',goals:'把时间留给完整的阅读和讨论。'}};
+    const file=new File(['读书会 · 虚构示例\n\n1. 为重点图表注明数据来源。\n2. 下次交流前，每人准备一个待核对的问题。'],
+      '例会纪要示例.txt',{type:'text/plain'});
+    const {meta}=await PhiFiles.prepare(file,data,new AbortController().signal,{memory:true});
+    meta.links={'projects:p1':true,'tasks:demo1':true,'refs:r2':true};
+    data.files={[meta.id]:meta};
+    return data;
+  }
+  globalThis.PhiSample={create,showcase};
 })();

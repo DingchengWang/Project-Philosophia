@@ -56,7 +56,9 @@
     let s;
     try { s = atob(value); } catch { throw new VaultError('INVALID'); }
     requireThat(btoa(s) === value && (!size || s.length === size));
-    return Uint8Array.from(s, ch => ch.charCodeAt(0));
+    const decoded=new Uint8Array(s.length);
+    for(let i=0;i<s.length;i++)decoded[i]=s.charCodeAt(i);
+    return decoded;
   }
   function serialize(data) {
     let json;
@@ -272,7 +274,7 @@
     });
   }
   const privateFields = ['cloud', 'access', 'base', 'rev', 'sha', 'confirmedAt',
-    'writer', 'receipts', 'intent', 'observed', 'nextAt', 'review'];
+    'writer', 'receipts', 'intent', 'priorIntents', 'observed', 'nextAt', 'review'];
   function validateSchedule(data, secret) {
     // Use the same schema, sample-only and credential checks as the board.
     try { globalThis.PhiCloudBox.validateState(data, secret); }
@@ -311,6 +313,15 @@
       requireThat(Object.hasOwn(meta, 'writer') && fields(meta.intent).length === 2 && identifier(meta.intent.id));
       validateSchedule(meta.intent.snapshot, meta.access.secret);
     }
+    if (Object.hasOwn(meta,'priorIntents')) {
+      requireThat(meta.intent&&Array.isArray(meta.priorIntents));
+      const ids=new Set([meta.intent.id]);
+      for(const entry of meta.priorIntents){
+        requireThat(fields(entry).length===2&&identifier(entry.id)&&!ids.has(entry.id));
+        validateSchedule(entry.snapshot,meta.access.secret);
+        ids.add(entry.id);
+      }
+    }
     if (Object.hasOwn(meta, 'observed')) {
       requireThat(fields(meta.observed).length === 2 && revision(meta.observed) && meta.observed.rev >= meta.rev);
     }
@@ -329,6 +340,13 @@
     validateCloud(value.cloud);
     validateSchedule(value.data, value.cloud.access.secret);
     return value;
+  }
+  function checkEdit(data) {
+    // No copies of the encrypted library's baseline or pending snapshots
+    // are needed just to measure the next edit.
+    const size=globalThis.PhiCloudBox.checkEdit(data, session?.cloud);
+    requireThat(!privateFields.some(key => Object.hasOwn(data, key)));
+    return size;
   }
   function cloud() {
     return session?.cloud ? structuredClone(session.cloud) : null;
@@ -594,6 +612,6 @@
     }, {needsStorage: false});
   }
 
-  globalThis.PhiVault = Object.freeze({inspect, open, refresh, checkSecurity, enroll, cloud, save, assertCurrent, detach, setPassword, checkPassword,
+  globalThis.PhiVault = Object.freeze({inspect, open, refresh, checkSecurity, enroll, cloud, checkEdit, save, assertCurrent, detach, setPassword, checkPassword,
     park, resume, parkChanged, resumeChanged, lock, seal, unseal});
 })();

@@ -114,13 +114,18 @@
 
   // Synthetic relative markers. New examples never depend on any calendar export.
   function defaultRules(nowIso = today()) {
-    const current=monday(nowIso);
-    const countdown=n=>[{from:current,n,step:-1},{from:add(current,n),n:0,step:0}];
+    const current=monday(nowIso),clip=day=>day<'1901-01-01'?'1901-01-01':day;
+    const first=clip(current),offset=diff(first,current);
+    const weekly=(days,label)=>{
+      const anchor=add(current,-days),from=clip(anchor);
+      return [{from,label,n:1+diff(monday(from),anchor)/7}];
+    };
+    const countdown=n=>[{from:first,n:n-offset,step:-1},{from:add(current,n),n:0,step:0}];
     return {
-      term:[{from:add(current,-28),label:'冬季阅读',n:1}],
-      project:[{from:add(current,-14),label:'纸船计划',n:1}],
-      phase:[{from:current,label:'校样',n:1}],
-      counts:[countdown(28),countdown(42),[{from:current,n:1,step:1}]],
+      term:weekly(28,'冬季阅读'),
+      project:weekly(14,'纸船计划'),
+      phase:weekly(0,'校样'),
+      counts:[countdown(28),countdown(42),[{from:first,n:1+offset,step:1}]],
       overrides:{}
     };
   }

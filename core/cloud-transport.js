@@ -1,4 +1,4 @@
-// One opaque, already encrypted snapshot in a private GitHub repository.
+// A versioned encrypted schedule plus immutable, separately encrypted attachments.
 // No persistent state or retries here. After a lost PUT response the caller
 // must read again before deciding whether another write is necessary.
 (function (root) {
@@ -91,7 +91,7 @@
     return { wait, exhausted };
   }
 
-  async function httpError(response, signal, writing) {
+  async function httpError(response, signal, writing, creatingMedia = false) {
     const { status, headers } = response;
     if (status === 403 || status === 429 || status === 503) {
       const { wait, exhausted } = delay(headers);
@@ -105,6 +105,8 @@
     if (writing && status === 409) fail('conflict', status);
     if (writing && status === 422) {
       const detail = await body(response, signal, true);
+      if(creatingMedia&&Array.isArray(detail?.errors)&&detail.errors.some(x=>
+          x?.code==='already_exists'&&['path','sha'].includes(x?.field)))fail('conflict',status);
       // A concurrent create can cause "sha wasn't supplied". A different
       // validation error does not mean another device won a race.
       if ((typeof detail?.message==='string' && /\bsha\b/i.test(detail.message)) ||
@@ -135,9 +137,9 @@
 
     // Use GitHub's browser CORS header set. No cookies, referrer, cache,
     // redirects, download_url, or subsequent requests to a server-provided URL.
-    async function request(url, signal, accepted, { etag, payload } = {}) {
+    async function request(url, signal, accepted, { etag, payload, raw = false, creatingMedia = false } = {}) {
       checkAbort(signal);
-      const headers = { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token };
+      const headers = { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: 'Bearer ' + token };
       const init = {
         method: payload ? 'PUT' : 'GET', headers, signal, mode: 'cors',
         cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'
@@ -158,7 +160,7 @@
       if (response.redirected || (response.status >= 300 && response.status < 400 && response.status !== 304)) {
         fail('identity', response.status);
       }
-      if (!accepted.includes(response.status)) await httpError(response, signal, !!payload);
+      if (!accepted.includes(response.status)) await httpError(response, signal, !!payload, creatingMedia);
       return response;
     }
 
@@ -214,13 +216,12 @@
       return { sha: file.sha, text: decode(file), etag: validTag(tag) ? tag : null };
     }
 
-    async function write({ text, sha, signal } = {}) {
+    async function write({ text, sha, signal, beforePut } = {}) {
       checkAbort(signal);
       if (sha != null && !validSha(sha)) fail('config');
       const payload = { message: 'Update encrypted snapshot', branch, content: encode(text) };
       if (sha != null) payload.sha = sha;
-      const data = await metadata(signal);
-      if (data.archived || data.disabled || data.permissions?.push === false) fail('denied', 200);
+      try { await writable(signal); if(beforePut)await beforePut();checkAbort(signal); } catch (error) { error.beforeWrite = true; throw error; }
       const response = await request(fileURL, signal, [200, 201], { payload });
       const file = (await body(response, signal))?.content;
       if (!validSha(file?.sha) || (file.path !== undefined && file.path !== path)) {
@@ -229,7 +230,70 @@
       return { sha: file.sha };
     }
 
-    return Object.freeze({ verify, read, write });
+
+    const maxMedia = 20 * 1024 * 1024 + 28;
+    function mediaPath(id) {
+      if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) fail('config');
+      return 'media/' + id + '.bin';
+    }
+    async function writable(signal) {
+      const repo = await metadata(signal);
+      if (repo.archived || repo.disabled || repo.permissions?.push === false) fail('denied', 200);
+    }
+    async function readMedia({id, signal} = {}) {
+      const item = mediaPath(id);
+      const repo = await metadata(signal);
+      const response = await request(base + '/contents/' + item + '?ref=' + ref, signal, [200,404], {raw:true});
+      if (response.status === 404) {
+        await missing(repo, signal);
+        return null;
+      }
+      // The network length may describe a compressed transfer. Bound decoded bytes below.
+      let bytes;
+      try {
+        if (response.body?.getReader) {
+          const reader = response.body.getReader(), parts=[];
+          let n=0;
+          try {
+            for (;;) {
+              checkAbort(signal);
+              const {done,value} = await reader.read();
+              if (done) break;
+              n+=value.byteLength;
+              if (n>maxMedia) { void reader.cancel().catch(()=>{}); fail('too_large',200); }
+              parts.push(value);
+            }
+          } finally { reader.releaseLock(); }
+          bytes=new Uint8Array(n);
+          let i=0;
+          for(const part of parts){bytes.set(part,i);i+=part.byteLength;}
+        } else bytes=new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        checkAbort(signal,error);
+        if(error.code==='too_large')throw error;
+        fail('offline');
+      }
+      checkAbort(signal);
+      if(bytes.byteLength>maxMedia) fail('too_large',200);
+      if(bytes.byteLength<28) fail('integrity',200);
+      return bytes;
+    }
+    async function writeMedia({id,bytes,signal,beforePut} = {}) {
+      const item=mediaPath(id);
+      checkAbort(signal);
+      if(!(bytes instanceof Uint8Array)||bytes.length<28)fail('config');
+      if(bytes.length>maxMedia)fail('too_large');
+      // Whole three-byte groups make each intermediate Base64 block complete.
+      const encoded=[];
+      for(let p=0;p<bytes.length;p+=12288)encoded.push(btoa(String.fromCharCode(...bytes.subarray(p,p+12288))));
+      await writable(signal);
+      const payload={message:'Store encrypted attachment',branch,content:encoded.join('')};
+      if(beforePut)await beforePut();
+      const res=await request(base+'/contents/'+item,signal,[201],{payload,creatingMedia:true});
+      const result=(await body(res,signal))?.content;
+      if(!validSha(result?.sha)||result.path!==item)fail('invalid_response',res.status);
+    }
+    return Object.freeze({ verify, read, write, readMedia, writeMedia });
   }
 
   root.PhiCloudTransport = Object.freeze({ create });

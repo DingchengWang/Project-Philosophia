@@ -3,6 +3,7 @@
  const H=Phi,{S,I,$,e,sheet,button,formError,input,hide,ask}=H;
  const copy={
    offline:['离线 · 已存本机','暂时无法连接 GitHub。请保留这台设备上的数据，联网并打开应用后会自动重试。'],
+   media:['上传附件中','正在加密传输附件并核对原件。确认内容无误后，才会同步相应的日程和资料。'],
    synced:['已同步','已确认本机记录和远端密文一致。其他设备在打开、返回前台或定时检查时会自动更新。'],
    syncing:['正在核对','正在向 GitHub 核对版本。关闭前请等待「已同步」。'],
    pending:['已存本机 · 待传','本机已保存改动，稍后会合并连续编辑并自动上传。'],
@@ -19,8 +20,8 @@
    rejected:['请求被拒绝','GitHub 未接受本次写入。请保留当前数据，检查仓库和凭据后再试。'],
    retry:['连接中断','未能确认远端状态，稍后会自动重试。本机记录仍在。'],
    local:['需检查本机','未能确认本机存储状态，请先检查本机记录。'],
-   too_large:['已达测试上限','加密文件超过测试版的 950 KB 上限。请先导出备份，再缩短过长的记录。'],
-   candidate:['内容需检查','本机改动未通过同步校验。请保留备份并确认没有填入密钥或授权信息。'],
+   too_large:['已达测试上限','日程压缩加密后仍超出 950 KB，或设备不支持压缩。修改已在本机保留。请撤销大批改动，或先备份再减少内容。'],
+   candidate:['内容需检查','待传记录未通过校验，或本机缺少原附件。请保留备份，检查附件库和待传内容。'],
    origin:['请从官网打开','请直接打开测试站点，或从已安装的应用图标进入。'],
    pair:['配对失败','配对信息无效或密码不正确。请核对配对码或 .phipair 文件。'],
    locked:['未解锁','请先在本机解锁。'],
@@ -42,7 +43,7 @@
      const copy=preview?'临时示例 · 离开后不保存':conflict?`有 ${S.cloud.count} 处修改需要选择`:
          normal?'测试日程 · 仅用虚构数据':cloudLabel();
      const action=conflict?'resolve-cloud':preview?'leave-example':'status';
-     const btn=preview?'返回配对':conflict?'核对修改':normal?cloudLabel():'查看状态';
+     const btn=preview?'退出示例':conflict?'核对修改':normal?cloudLabel():'查看状态';
      const markup=`<span>${e(copy)}</span>`+button(action,`${I(conflict?'rightup':cloudIcon(),14)}${e(btn)}`,'','line-control');
      line.hidden=false;
      line.classList.toggle('is-ok',normal);
@@ -65,7 +66,7 @@
  const line=(a,ic,name,desc,extra='')=>button(a,`${I(ic,18)}<span><strong>${e(name)}</strong><small>${e(desc)}</small></span>${I('chevr',14)}`,'','option-row',extra);
  function cloudStatus(){
    const cache=`<span id="cache-status">${e(H.cacheText())}</span>`;
-   const actions=S.memory?`${line('leave-example','rightup','返回配对入口','退出临时示例并连接你的测试日程。')}`:
+   const actions=S.memory?`${line('leave-example','rightup','退出临时示例','返回配对日程或首次使用的配对入口。')}`:
       `${line('resolve-cloud','edit','核对修改','查看两种版本，逐项选择。',' id="open-resolution" hidden')}
        ${line('retry-save','sync','重试保存','先把修改安全存到本机。',' id="local-retry" hidden')}
        ${line('reload','sync','重新载入','请先复制未提交的草稿。',' id="stale-open" hidden')}
@@ -77,9 +78,9 @@
        ${H.draftDays?.().length?`<div class="notice">未提交的草稿仅保留在此窗口。${H.draftDays().map(dt=>button('draft-day',e(dt),'','secondary small',H.key('date',dt))).join('')}</div>`:''}
        ${line('cloud-now','sync','检查更新','平时会自动同步。此操作可提前检查。')}
        ${line('renew-cloud','shield','更新授权','粘贴新配对码或选取文件，保留本机修改。')}
-       ${line('export-full','download','导出加密备份','不包含测试密钥、授权信息或草稿。')}
+       ${line('archive3-backup','download','导出加密备份','可包含附件原件，不含设备授权、主密钥和草稿。')}
        ${line('detach-cloud','rightup','解除此设备配对','仅移除此浏览器或应用中的测试日程。')}
-       <p class="help">测试仓库只保存日程密文。GitHub 仍可看到提交时间和文件大小。应用关闭时可能暂停同步。请勿填入真实资料。</p>`;
+       <p class="help">测试仓库只保存日程和附件的密文。GitHub 仍可看到提交时间和文件大小。应用关闭时可能暂停同步。请勿填入真实资料。</p>`;
    sheet('status','同步与设备',`<div class="info-card" id="sync-summary"><span>${I('shield',18)}<b class="sync-label"></b></span><p class="sync-info"></p><small class="sync-ref"></small></div>${actions}`,{cls:'settings-sheet',context:'Φιλοσοφία · 三端测试'});
    paintCloud();
  }
@@ -104,6 +105,15 @@
      const key=r.path.at(-1),colors={...H.colorNames,circle:'⭕',cross:'❌'};
      const tags=[item?.title||item?.name||r.base?.title||r.base?.name||'',item?.date||r.base?.date||'',
        ...r.path.filter(x=>PhiDate.isDate(x))];
+     if(group==='reflections'){
+       const row=S.data.reflections?.[id]||r.base;
+       tags.push(row?.label||id,[row?.start,row?.end].filter(Boolean).join(' – '));
+     }
+     if(['series','categories','templates'].includes(group)){
+       const row=Object.hasOwn(S.data[group]||{},id)?S.data[group][id]:r.base;
+       tags.push(row?.template?.title||row?.name||'');
+     }
+     if(r.path.includes('checklist'))tags.push(item?.checklist?.[r.path[3]]?.text||'清单条目');
      if(r.path.includes('legend'))tags.push(colors[key]||key);
      if(r.path.includes('counts')||r.path.includes('counterNames')){
        const slot=r.path.find(x=>/^[012]$/.test(x));
@@ -113,6 +123,8 @@
      const ctx=tags.filter(Boolean).join(' · ');
      function display(which){
        const missing=r[which+'Missing'], x=r[which];
+       if(group==='version'&&key==='snapshot')return which==='local'?'本机完整日程':which==='remote'?'远端完整日程':'上次共同版本';
+       if(group==='files'&&!missing)return x?.name?'附件 · '+x.name+'　'+(x.size??0)+' 字节':'保留附件或关联';
        if(missing)return which==='base'?'原先未设置':'已删除';
        if(typeof x==='string'&&key==='project')return (which==='remote'?clash.projects:S.data.projects)?.find(p=>p.id===x)?.name||
          S.data.projects.find(p=>p.id===x)?.name||(!x?'未归项目':'已移除的项目');
@@ -126,7 +138,7 @@
        ${r.label==='项目及新增关联'?'<p class="help">选择删除项目时，项目下的事项仍会保留，只移除项目关联。</p>':''}<div class="cloud-choices">${radio('local','这台设备')}${radio('remote','其他设备')}</div>
        <details><summary>查看修改前的内容</summary><p>${e(display('base'))}</p></details></fieldset>`;
    }).join('');
-   sheet('conflict','核对修改',`<p class="help">两台设备分别修改了相同的内容。每处选择一版保留。未冲突的修改会一并保存。</p>${rows}`,
+   sheet('conflict','核对修改',`<p class="help">两台设备分别修改了相同的内容。每处选择一版保留。${clash.rows.some(r=>r.path[0]==='version'&&r.path[1]==='snapshot')?'本次需整份选择，另一份的独立修改也会被替换。请先备份。':'未冲突的修改会一并保存。'}</p>${rows}`,
      {form:'conflict-form',save:'确认并同步',data:`data-stamp="${clash.stamp}"`,cls:'conflict-sheet'});
  }
  function submitConflict(form){
@@ -144,8 +156,8 @@
  }
  function cloudAction(a){
    switch(a){
-     case 'leave-example':ask('返回配对入口？','当前是独立示例。此页的临时更改不会保留。','leave-demo-now',{label:'返回配对',back:'dismiss'});break;
-     case 'leave-demo-now':location.reload();break;
+     case 'leave-example':ask('退出临时示例？','当前是独立示例。此页的临时更改不会保留。','leave-demo-now',{label:'退出示例',back:'dismiss'});break;
+     case 'leave-demo-now':location.replace(PhiCloud.site);break;
      case 'resolve-cloud':conflictSheet();break;
      case 'cloud-now':H.checkCloud();break;
      case 'renew-cloud':

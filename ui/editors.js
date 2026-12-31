@@ -6,6 +6,7 @@ const overlay=$('#overlay');
 let previousFocus;
 function hide({restore=true}={}){
   if(!S.overlay)return;
+  H.notifyHide?.(S.overlay);
   overlay.replaceChildren();$('#app').inert=false;S.overlay='';S.inspect=null;S.pending=null;
   if(restore&&previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
   previousFocus=null;
@@ -13,6 +14,7 @@ function hide({restore=true}={}){
 }
 function sheet(type,title,body,{form='',save='保存',extra='',cls='',focus='',footer='',context='',back='',data=''}={}){
   if(!S.overlay)previousFocus=document.activeElement;
+  H.notifyHide?.(S.overlay,type);
   S.overlay=type;
   $('#app').inert=true;
   overlay.innerHTML=`<div class="veil" data-act="dismiss"></div>
@@ -184,7 +186,11 @@ function captureEffort(form){
   return {
     open:!!$('details.effort-editor',form)?.open,
     legacy:!!$('[data-effort-legacy]:not([hidden])',form),
-    rows:$$('[data-effort-row]',form).map(row=>[$('[data-effort-date]',row).value,$('[data-effort-minutes]',row).value,row.dataset.origin])
+    incomplete:$$('[data-effort-date],[data-effort-minutes]',form).some(el=>el.validity.badInput),
+    rows:$$('[data-effort-row]',form).map(row=>{
+      const safe=el=>el.validity.badInput?(el.dataset.lastComplete??el.defaultValue):el.value;
+      return [safe($('[data-effort-date]',row)),safe($('[data-effort-minutes]',row)),row.dataset.origin];
+    })
   };
 }
 function restoreEffort(form,draft){
@@ -233,13 +239,15 @@ function taskForm(id='',initial={}){
   const t=id?find('tasks',id):{date:S.date,project:S.project,title:'',...initial};
   if(!t)return;
   const variant=id?'edit':'new';
-  const template=!id?`<div class="templates"><span>快捷模板</span>${[['class','课程'],['reading','阅读'],['mail','等回复'],['custom',S.data.settings.quickTemplate?'自定义':'存为模板']].map(([k,v])=>button('template',v,'','tag-button',key('kind',k))).join('')}</div>`:'';
+  const template=!id?`<div class="templates"><span>快捷模板</span>${[['class','课程'],['reading','阅读'],['mail','等回复'],['custom',S.data.settings.quickTemplate?'快捷设置':'存快捷设置']].map(([k,v])=>button('template',v,'','tag-button',key('kind',k))).join('')}</div>`:'';
   const opts=[['','不关联项目'],...S.data.projects.map(p=>[p.id,p.name])];
   if(t.project&&!proj(t.project))opts.push([t.project,'已移除的项目']);
   const main=`${area('事项名称','title',t.title,'required maxlength="4096" data-autosize placeholder="写下想要完成的事"',1)}
     ${!id?`<div id="split" class="split" ${t.title?.includes('\n')?'':'hidden'}>${check('按非空行拆分，每行创建一条','split',false)}<p class="help">拆分后只有首条沿用完成、跟进、执行方式、截止设置和本人用时。</p></div>`:''}
     ${template}
     ${select('所属项目','project',opts,t.project)}
+    ${H.modules.catalog.fields(t)}
+    ${id?H.modules.workspace.itemTools(t):`<div class="p3-item-tools">${button('save-attach',I('clip',15)+'保存并添加附件','','secondary small')}</div>`}
     <div class="field-block scheduling">
        ${input('计划日期','date',t.date,'date',`required ${dateAttrs}`)}
        <div class="pair">${input('开始时间','start',t.start,'time')}${input('结束时间','end',t.end,'time')}</div>
@@ -257,7 +265,7 @@ function taskForm(id='',initial={}){
     ${effortFields(t,D.today(),true)}
     <details class="other-mark" ${t.originalMark?'open':''}><summary>其他原始标记${t.originalMark?' · '+e(t.originalMark):''}</summary>${choices('originalMark',[['','无'],['⭕',e(H.legendName('circle'))],['❌',e(H.legendName('cross'))]],t.originalMark||'')}<p class="help">只保留标记，不更改完成或跟进状态。</p></details>
     ${area('备注','note',t.note,'placeholder="细节、进度或需要关注的内容…" maxlength="80000"',3)}
-    ${id?`<div class="inline-tools">${button('original-day',I('today',16)+'打开事项所属日','','text-button',key('date',t.date))}${button('duplicate',I('copy',16)+'复制成新事项','','text-button',idk(id))}</div>`:''}`;
+    ${id?`<div class="inline-tools">${button('save-attach',I('clip',15)+'保存并管理附件','','text-button')}${button('original-day',I('today',16)+'打开事项所属日','','text-button',key('date',t.date))}${button('duplicate',I('copy',16)+'复制成新事项','','text-button',idk(id))}</div>`:''}`;
   sheet('task',id?'编辑事项':'新建事项',main,{
     form:'task-form',save:id?'保存更改':'添加事项',
     context:dayText(t.date,true)+' · 星期'+wd(t.date),
@@ -285,17 +293,17 @@ function autoFit(textarea) {
   const colorButtons=Object.entries(H.colorNames).map(([k,v])=>pick('color',k,`<span class="color-chip c-${k}">${t.color===k?I('check',15):''}</span>`,'quick-color',H.legendName(k))).join('');
   const urgent=[0,1,2,3].map(n=>pick('urgency',n,n?'!'.repeat(n):'无','',`紧急 ${n} 级`)).join('');
   const method=['','ai','mix','manual'].map(k=>pick('mode',k,{'':'未指定',ai:'√ AI',mix:'√/ 协作',manual:'/ 人工'}[k])).join('');
-  const commands=[['edit-task','edit','编辑详情'],['effort','clock','记用时'],['move-next','calendar','移至明天'],['toggle-follow','follow',t.follow?'结束跟进':'加入跟进'],['duplicate','copy','复制成新事项'],['delete-task','trash','删除事项']];
+  const commands=[['edit-task','edit','编辑详情'],['effort','clock','记用时'],['move-next','calendar','移至明天'],['toggle-follow','follow',t.follow?'结束跟进':'加入跟进'],['follow3-log','write','记录跟进'],['catalog-from-task','star','存为模板'],['repeat-from-task','calendar',t.seriesId?'查看重复安排':'设为重复事项'],['duplicate','copy','复制成新事项'],['delete-task','trash','删除事项']];
   const plus=t.follow&&t.done?'':button('done-next',I('done',17)+'完成并跟进','','subtle',idk(id));
   sheet('task-menu',t.title,
    `<div class="quick-flags"><div><span>优先色</span>${colorButtons}</div><div><span>紧急</span><div class="seg urgent-pick">${urgent}</div></div><div><span>执行</span><div class="seg method-pick">${method}</div></div></div>
     ${plus?`<div class="follow-quick">${plus}</div>`:''}
-    <div class="actions-list">${commands.map(([a,ic,title])=>button(a,I(ic,18)+e(title),'',a==='delete-task'?'destructive':'',idk(id))).join('')}</div>`,{cls:'dialog-compact',context:'快捷标记 · 点选即保存'});
+    <div class="actions-list">${H.modules.files.buttons('tasks',id)}${commands.map(([a,ic,title])=>button(a,I(ic,18)+e(title),'',a==='delete-task'?'destructive':'',idk(id))).join('')}</div>`,{cls:'dialog-compact',context:'快捷标记 · 点选即保存'});
 }
 function makeRow(values){
   return {id:uidLabel('task'),title:'',date:S.date,start:'',end:'',due:'',project:'',color:'none',urgency:0,done:false,follow:false,followDate:'',mode:'',note:'',...values};
 }
-function taskSubmit(form,again=false){
+function taskSubmit(form,again=false,attach=false){
   const f=new FormData(form);
   const id=form.dataset.id,old=id&&find('tasks',id);
   if(id&&!old)return formError('这条事项已不存在，请重新打开列表。');
@@ -308,11 +316,13 @@ function taskSubmit(form,again=false){
   const dates=scheduleDays(form);
   if(dates.error)return formError(dates.error);
   if(!dates.chosen.length)return formError('请保留至少一次安排，或取消批量排期。');
+  if(attach&&dates.chosen.length*parts.length!==1)return formError('请先保存这批安排，再从具体事项中添加附件。');
   if(dates.chosen.length*parts.length>500)return formError('单批最多添加 500 条，请减少标题行或日期。');
   const isOldSlot=old&&inp('start')===(old.start||'')&&inp('end')===(old.end||'');
   if(!isOldSlot&&inp('end')&&!inp('start'))return formError('请先填写开始时间，或清除结束时间。');
   if(!isOldSlot&&inp('start')&&inp('start')===inp('end'))return formError('结束时间与开始时间相同。没有固定时长时，请将结束时间留空。');
   const vals={date:inp('date'),start:inp('start'),end:inp('end'),project:inp('project'),due:inp('due'),color:inp('color')||'none',urgency:Number(inp('urgency')),done:f.has('done'),follow:f.has('follow'),followDate:f.has('follow')?inp('followDate'):old&&!old.follow?(old.followDate||''):'',mode:inp('mode'),note:inp('note')};
+  if(H.modules.catalog.read(form,vals)===false)return;
   if(inp('originalMark')||old?.originalMark)vals.originalMark=inp('originalMark');
   const rawTitle=old?.title?.replace(/\r\n?/g,'\n')===title?old.title:title;
   if(old?.note?.replace(/\r\n?/g,'\n')===vals.note)vals.note=old.note;
@@ -322,6 +332,8 @@ function taskSubmit(form,again=false){
       if(!H.allowedDate(day)||day>D.today()&&day!==old?.completedOn)return formError('实际完成日需要是今天或更早的日期。');
       vals.completedOn=day;
     }else if(!old?.done||form.elements.completedOn.required)return formError('请选择实际完成日。');
+    if(!day&&old?.done&&old.date!==vals.date&&PhiWork.completion(old).source==='planned')
+      return formError('这条旧事项缺少完成日。改期前请先填写实际完成日，以免改变原有统计。');
     if(!old?.done)vals.completedAt=new Date().toISOString();
   }else if(old?.done)setCompleted(vals,false);
   const log=readEffort(form);if(!log)return;
@@ -333,7 +345,7 @@ function taskSubmit(form,again=false){
   if(wasQuick)S.draft='';
   if(!id&&S.view==='today')S.filter='all';
   const accepted=H.change(op,data=>{
-    if(id)Object.assign(data.tasks.find(x=>x.id===id),vals,{title:rawTitle});
+    if(id){const edited=Object.assign(data.tasks.find(x=>x.id===id),vals,{title:rawTitle});H.modules.repeat.onEdit(old,edited);}
     else for(const [i,date] of dates.chosen.entries())for(const [j,line] of parts.entries()){
       const fields=i===0&&j===0?vals:{...vals,done:false,follow:false,followDate:'',mode:'',due:''};
       if(fields!==vals){delete fields.completedAt;delete fields.completedOn;delete fields.workLog;}
@@ -341,7 +353,8 @@ function taskSubmit(form,again=false){
     }
   });
   if(!accepted){if(wasQuick)S.draft=original;return;}
-  if(again)taskForm('',{date:vals.date,project:vals.project});
+  if(attach)return H.modules.files.open('tasks',id||S.data.tasks.at(-1).id);
+  if(again)taskForm('',{date:vals.date,project:vals.project,category:vals.category||''});
 }
 function templates(k){
   const form=$('#task-form');
@@ -354,8 +367,8 @@ function templates(k){
       const sw=form.elements;
       if(sw.end.value&&(!sw.start.value||sw.start.value===sw.end.value))return formError('请先确认模板中的起止时间。');
       const newTemplate={project:sw.project.value,color:sw.color.value,urgency:Number(sw.urgency.value),mode:sw.mode.value,start:sw.start.value,end:sw.end.value};
-      H.change('已保存模板，不含完成、跟进和本人用时',d=>{d.settings.quickTemplate=newTemplate;},{keepSheet:true});
-      const btn=$('[data-kind=custom]',form);if(btn)btn.textContent='自定义';
+      if(!H.change('已保存快捷设置，不含完成、跟进和本人用时',d=>{d.settings.quickTemplate=newTemplate;},{keepSheet:true}))return;
+      const btn=$('[data-kind=custom]',form);if(btn)btn.textContent='快捷设置';
       return;
     }
   }
@@ -374,6 +387,7 @@ function templates(k){
   if(k==='mail'&&set.follow===true){form.elements.follow.checked=true;$('#follow-block').hidden=false;}
   $('#clear-time').hidden=!(form.elements.start.value||form.elements.end.value);
   $('#meaning').textContent=S.data.settings.legend?.[form.elements.color.value]||'';
+  H.modules.catalog.refresh(form);
   if(k==='stored')H.toast('已套用自定义模板');
 }
 function review(kind,iso=S.date){
@@ -407,28 +421,16 @@ function projectForm(id=''){
     form:'project-form',focus:'[name=name]',data:idk(id),extra:id?iconBtn('delete-project','trash','删除项目',idk(id),'destructive'):''
   });
 }
-function refForm(id=''){
-  const r=find('refs',id)||{};
-  const cats=[...new Set(S.data.refs.map(x=>x.category).filter(Boolean))];
-  sheet('ref',id?'编辑资料':'新建资料',
-    input('标题','title',r.title,'text','required maxlength="256"')+input('分类','category',r.category||(S.refFilter==='全部'?'随手记':S.refFilter),'text','list="categories" required maxlength="48"')+
-    `<datalist id="categories">${cats.map(c=>`<option>${e(c)}</option>`).join('')}</datalist>`+
-    area('正文','body',r.body,'maxlength="180000" placeholder="长期记录、课程说明或清单…"',12)+check('置顶这份资料','starred',r.starred),
-    {form:'ref-form',data:idk(id),focus:'[name=title]',extra:id?iconBtn('delete-ref','trash','删除资料',idk(id),'destructive'):''});
-}
-function refRead(id){
-  const r=find('refs',id);if(!r)return;
-  sheet('ref-read',r.title||'无标题',`<article class="reader">${e(r.body||'尚无正文')}</article>`,{context:`${r.category||'未分类'} · ${r.updated?.slice(0,10)||''}`,footer:`${button('pin',I('pin',16)+(r.starred?'取消置顶':'置顶'),'','secondary',idk(id))}${button('edit-ref',I('edit',16)+'编辑资料','','primary',idk(id))}`});
-}
+function refForm(id='',initial={}){return H.modules.library3.form(id,initial)}
+function refRead(id){return H.modules.library3.read(id)}
 function submitResource(form){
-  const f=new FormData(form),id=form.dataset.id,isRef=form.id==='ref-form',list=isRef?'refs':'projects';
-  const name=String(f.get(isRef?'title':'name')||'');
+  const f=new FormData(form),id=form.dataset.id;
+  const name=String(f.get('name')||'');
   if(!name.trim())return formError('名称不能为空。');
-  const props=isRef?{title:name,category:String(f.get('category')).trim(),body:f.get('body'),starred:f.has('starred'),updated:D.today()}:{name,color:f.get('color')||'none',description:f.get('description')};
-  if(isRef&&(!props.category||props.category==='全部'))return formError('请填写具体分类，不能用「全部」作为分类。');
-  if(isRef)S.refFilter='全部';
-  H.change(isRef?'已保存资料':'已保存项目',state=>{
-    if(id)Object.assign(state[list].find(x=>x.id===id),props);else state[list].push({...props,id:uidLabel(list)});
+  const props={name,color:f.get('color')||'none',description:f.get('description')};
+  H.change('已保存项目',state=>{
+    if(id)Object.assign(state.projects.find(x=>x.id===id),props);
+    else state.projects.push({...props,id:uidLabel('projects')});
   });
 }
 function taskAction(a,b){
@@ -443,11 +445,19 @@ function taskAction(a,b){
     case 'edit-task':taskForm(id);break;
     case 'task-menu':taskMenu(id);break;
     case 'effort':effortForm(id,b.dataset.date);break;
-    case 'duplicate':if(t)taskForm('',{title:t.title,project:t.project,date:S.date,color:t.color,note:t.note,start:t.start,end:t.end});break;
+    case 'duplicate':if(t)taskForm('',{title:t.title,project:t.project,category:t.category||'',date:S.date,color:t.color,note:t.note,start:t.start,end:t.end,urgency:t.urgency,mode:t.mode});break;
     case 'delete-task':if(t)ask('删除这条事项？',t.title,'confirm-task',{id,label:'删除',warn:true});break;
-    case 'confirm-task':H.change('已删除事项',d=>{d.tasks=d.tasks.filter(x=>x.id!==id);});break;
+    case 'confirm-task':if(t)H.change('已删除事项',d=>{H.modules.repeat.onDelete(d,t);H.modules.files.unlink('tasks',id,d);d.tasks=d.tasks.filter(x=>x.id!==id);});break;
     case 'toggle':if(t)H.change(t.done?'已恢复为未完成':t.follow?'本次已完成，仍保留跟进':'本次已完成',d=>setCompleted(d.tasks.find(x=>x.id===id),!t.done));break;
-    case 'move-next':H.change('已移至明天，截止时间不变',d=>{d.tasks.find(x=>x.id===id).date=D.add(D.today(),1);});break;
+    case 'move-next':
+      if(!t)break;
+      if(t.done&&PhiWork.completion(t).source==='planned'){
+        taskForm(id);
+        const f=$('#task-form');f.elements.date.value=D.add(D.today(),1);f.dataset.changed='1';
+        f.elements.completedOn.focus();
+        H.toast('请补填实际完成日，再保存新的计划日期。');break;
+      }
+      H.change('已移至明天，截止时间不变',d=>{const updated=d.tasks.find(x=>x.id===id);updated.date=D.add(D.today(),1);H.modules.repeat.onEdit(t,updated);});break;
     case 'toggle-follow':
     case 'finish-follow':if(t)H.change(t.follow?'已结束跟进':'已加入跟进',d=>{const r=d.tasks.find(x=>x.id===id);r.follow=!r.follow;if(!r.follow)r.followDate='';});break;
     case 'original-day':H.goDate(b.dataset.date);break;
@@ -479,6 +489,7 @@ function taskAction(a,b){
     case 'clear-due':$('#task-form').elements.due.value='';$('#due-block').hidden=true;$('#add-due').hidden=false;break;
     case 'add-due':$('#due-block').hidden=false;b.hidden=true;$('#task-form').elements.due.focus();break;
     case 'follow-next':$('#task-form').elements.followDate.value=Number(b.dataset.days)?D.add(D.today(),Number(b.dataset.days)):'';break;
+    case 'save-attach':if(b.form?.reportValidity())taskSubmit(b.form,false,true);break;
     case 'add-again':if($('#task-form').reportValidity())taskSubmit($('#task-form'),true);break;
     case 'review':review(b.dataset.where,b.dataset.date);break;
     case 'rate':setRating(b.dataset.where,Number(b.dataset.n));break;
@@ -495,7 +506,7 @@ function taskAction(a,b){
       const field=b.dataset.field;
       if(!t||!['mode','color','urgency'].includes(field))break;
       const val=field==='urgency'?Number(b.dataset.value):b.dataset.value;
-      H.change('已更新标记',d=>{d.tasks.find(x=>x.id===id)[field]=val;});
+      H.change('已更新标记',d=>{const updated=d.tasks.find(x=>x.id===id);updated[field]=val;H.modules.repeat.onEdit(t,updated);});
       break;
     }
     case 'done-next':if(t)H.change('本次已完成，已加入跟进',d=>{
@@ -504,17 +515,19 @@ function taskAction(a,b){
     case 'new-project':projectForm();break;
     case 'edit-project':projectForm(id);break;
     case 'delete-project':ask('删除这个项目？',S.data.settings.quickTemplate?.project===id?
-      '已有事项和自定义模板会保留，并解除与该项目的关联。':'已有事项会保留，并解除项目关联。','confirm-project',{id,label:'删除',warn:true});break;
-    case 'confirm-project':S.project='';H.change('已删除项目，事项保留',d=>{
+      '项目目标、阶段和里程碑会一并删除。事项、资料、附件、自定义模板和重复安排都会保留并解除关联。':'项目目标、阶段和里程碑会一并删除。事项、资料、附件、模板和重复安排都会保留并解除关联。','confirm-project',{id,label:'删除',warn:true});break;
+    case 'confirm-project':H.change('已删除项目，事项保留',d=>{
       d.projects=d.projects.filter(p=>p.id!==id);
       for(const task of d.tasks)if(task.project===id)task.project='';
       if(d.settings.quickTemplate?.project===id)delete d.settings.quickTemplate.project;
+      for(const ref of d.refs)if(ref.project===id)ref.project='';
+      H.modules.catalog.unlinkProject(d,id);H.modules.files.unlink('projects',id,d);H.modules.repeat.onProjectDelete(d,id);
     });break;
     case 'new-ref':refForm();break;
     case 'read-ref':refRead(id);break;
     case 'edit-ref':refForm(id);break;
     case 'delete-ref':ask('删除这份资料？','删除后可在当前会话中撤销。','confirm-ref',{id,label:'删除',warn:true});break;
-    case 'confirm-ref':S.refFilter='全部';H.change('已删除资料',d=>{d.refs=d.refs.filter(r=>r.id!==id);});break;
+    case 'confirm-ref':S.refFilter='全部';H.change('已删除资料',d=>{H.modules.files.unlink('refs',id,d);d.refs=d.refs.filter(r=>r.id!==id);});break;
     case 'pin':H.change('已更新置顶状态',d=>{const r=d.refs.find(x=>x.id===id);r.starred=!r.starred;});break;
     default:return false;
   }
