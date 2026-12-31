@@ -31,7 +31,7 @@ function settings(){
     <h3 class="sheet-label">导出与备份</h3>
     ${line('export-month','book','月度阅读版','导出不含长期资料的明文 HTML，离线阅读。')}
     ${line('export-full','download','创建完整加密备份','包含全部事项、记录、规则、项目和文字资料。',blocked)}
-    <p class="help">Φιλοσοφία · v0.3 · 三端同步测试<br>真实资料未经迁移。清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
+    <p class="help">Φιλοσοφία · v0.3.1 · 三端同步测试<br>真实资料未经迁移。清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
 }
 function status(){H.cloudStatus()}
 const marks=['blue','pink','orange','purple','mint','circle','cross'];
@@ -47,7 +47,7 @@ function legendSettings(){
   <p>✅　本次完成　　↩︎　仍需跟进</p><p>“★”　独立额外星</p></div>`,{form:'legend-form',back:'settings',save:'保存标记'});
 }
 function tour(){
-  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v0.3</strong><p>三端同步测试，只使用虚构日程。通过配对入口连接相同的测试仓库。</p></div>
+  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v0.3.1</strong><p>三端同步测试，只使用虚构日程。通过配对入口连接相同的测试仓库。</p></div>
   <div class="tour-lines">
   <h3>快速记录</h3><p>在今日页底部写一行，按回车或点发送。粘贴多行后，可以拆成多条。标题里的日期和斜杠保持原样。</p>
   <h3>快速标记</h3><p>点事项旁的「···」可直接改标记。点名称打开详情，分别设置时段和截止时间。「完成并跟进」保留本次完成记录，同时加入跟进页。</p>
@@ -69,11 +69,11 @@ function settingsTemplate(){
 function password(){
   if(weak())return;
   const x=S.protected;
-  sheet('password',x?'管理本机口令':'设置本机口令',`<p class="help">口令仅用于这个浏览器。重开、手动锁定或离开 1 分钟后需解锁。忘记口令无法找回，请先单独保管加密备份。</p>
-    ${x?input('当前口令','old','','password','required autocomplete="current-password"'):''}
+  sheet('password',x?'管理本机口令':'设置本机口令',`<p class="help">口令仅用于这个浏览器。启用口令后，重新打开应用或离开 1 分钟需要解锁。在个人设备上可改为自动打开。</p>
+    ${x?input('当前口令','old','','password','required autocomplete="current-password"')+H.check('信任此设备，下次自动打开','remove',false):''}
     ${input('新口令','pass','','password','minlength="8" required autocomplete="new-password" placeholder="至少 8 个字符"')}
     ${input('再次输入新口令','confirm','','password','required autocomplete="new-password"')}
-    ${x?H.check('移除本机口令，改为自动解锁','remove',false):''}`,{form:'password-form',save:'保存口令',back:'settings',focus:x?'[name=old]':'[name=pass]'});
+    `,{form:'password-form',save:'保存口令',back:'settings',focus:x?'[name=old]':'[name=pass]'});
 }
 function archiveScreen(kind){
   if(kind==='month'){

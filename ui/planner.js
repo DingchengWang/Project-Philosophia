@@ -16,7 +16,7 @@
       ${S.data.projects.map(p=>button('project',dot(p.color)+`<span>${e(p.name)}</span>`+`<small>${S.data.tasks.filter(t=>t.project===p.id&&!t.done).length||''}</small>`,'',`rail-p ${S.project===p.id?'selected':''}`,idk(p.id))).join('')||'<span class="tiny-hint">点击 + 创建第一个项目</span>'}</div>
       <div class="rail-foot">
       ${button('status',I('sync',18)+(S.memory?'如何配对':'同步与设备'),'','tool')}${button('settings',I('settings',18)+'设置与备份','','tool')}
-      ${button('tour','<i></i>同步测试 <span>v0.3 '+I('info',13)+'</span>','使用说明','version')}</div>
+      ${button('tour','<i></i>同步测试 <span>v0.3.1 '+I('info',13)+'</span>','使用说明','version')}</div>
     </aside>`;
   }
   function toolbar(){

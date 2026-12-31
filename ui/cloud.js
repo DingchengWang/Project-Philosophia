@@ -14,7 +14,7 @@
    identity:['同步已暂停','仓库身份或路径发生变化，已停止读写。'],
    rollback:['版本需检查','远端版本较旧或版本信息不一致。已停止读写，请先导出本机备份。'],
    public:['同步已暂停','测试仓库不再是私有仓库。已停止读写。'],
-   denied:['需更新授权','GitHub 未允许访问。请核对令牌期限和所选仓库，必要时在 Mac 生成新的配对文件。'],
+   denied:['需更新授权','GitHub 未允许访问。请核对令牌期限和所选仓库，必要时在 Mac 生成新的配对码。'],
    invalid_response:['未能验证','GitHub 返回的文件或仓库信息不完整，已暂停同步。'],
    rejected:['请求被拒绝','GitHub 未接受本次写入。请保留当前数据，检查仓库和凭据后再试。'],
    retry:['连接中断','未能确认远端状态，稍后会自动重试。本机记录仍在。'],
@@ -22,7 +22,7 @@
    too_large:['已达测试上限','加密文件超过测试版的 950 KB 上限。请先导出备份，再缩短过长的记录。'],
    candidate:['内容需检查','本机改动未通过同步校验。请保留备份并确认没有填入密钥或授权信息。'],
    origin:['请从官网打开','请直接打开测试站点，或从已安装的应用图标进入。'],
-   pair:['配对失败','配对文件无效或密码不正确。请选择 Mac 生成的 .phipair 文件。'],
+   pair:['配对失败','配对信息无效或密码不正确。请核对配对码或 .phipair 文件。'],
    locked:['未解锁','请先在本机解锁。'],
    demo:['临时示例','演示与私有仓库隔离。关闭页面会清除本次修改。'],
    error:['本机未保存','本次修改还在当前页面，未写入设备。请保留页面并重试或创建加密备份。'],
@@ -31,7 +31,7 @@
  };
  const getCode=()=>S.memory?'demo':S.write==='pending'?'saving':['stale','error'].includes(S.write)?S.write:S.cloud.code;
  const cloudLabel=()=>copy[getCode()]?.[0]||'连接中';
- const cloudMessage=(code,pairing=false)=>(pairing?({offline:'无法连接 GitHub，请恢复网络后重新提交配对。',rate:'GitHub 暂时限制访问，请稍后重新提交配对。',aborted:'连接超时，请重新提交配对。'})[code]:null)||copy[code]?.[1]||'未能连接私有测试仓库。请检查网络及配对文件后重试。';
+ const cloudMessage=(code,pairing=false)=>(pairing?({offline:'无法连接 GitHub，请恢复网络后重新提交配对。',rate:'GitHub 暂时限制访问，请稍后重新提交配对。',aborted:'连接超时，请重新提交配对。'})[code]:null)||copy[code]?.[1]||'未能连接私有测试仓库。请检查网络及配对信息后重试。';
  const cloudIcon=()=>['synced','locked'].includes(getCode())?'shield':['pending','syncing','saving'].includes(getCode())?'sync':'info';
  const time=n=>n?new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'尚未确认';
  const explain=code=>cloudMessage(code)+(code==='rate'&&S.cloud.nextAt?' 下次尝试 '+time(S.cloud.nextAt)+'。':'');
@@ -76,7 +76,7 @@
        </section>
        ${H.draftDays?.().length?`<div class="notice">未提交的草稿仅保留在此窗口。${H.draftDays().map(dt=>button('draft-day',e(dt),'','secondary small',H.key('date',dt))).join('')}</div>`:''}
        ${line('cloud-now','sync','检查更新','平时会自动同步。此操作可提前检查。')}
-       ${line('renew-cloud','shield','更新授权','换用新配对文件，不移除原有修改。')}
+       ${line('renew-cloud','shield','更新授权','粘贴新配对码或选取文件，保留本机修改。')}
        ${line('export-full','download','导出加密备份','不包含测试密钥、授权信息或草稿。')}
        ${line('detach-cloud','rightup','解除此设备配对','仅移除此浏览器或应用中的测试日程。')}
        <p class="help">测试仓库只保存日程密文。GitHub 仍可看到提交时间和文件大小。应用关闭时可能暂停同步。请勿填入真实资料。</p>`;
@@ -148,9 +148,11 @@
      case 'leave-demo-now':location.reload();break;
      case 'resolve-cloud':conflictSheet();break;
      case 'cloud-now':H.checkCloud();break;
-     case 'renew-cloud':sheet('renew','更新授权',`<p class="help">在 Mac 上重新运行「配置测试设备.command」，用新的 GitHub 授权生成配对文件。此操作保留本机测试记录和未传改动。不会更改本机解锁密码。</p>
-       ${input('新配对文件','file','','file','required')}${input('配对密码','pass','','password','required autocomplete="off"')}`,{form:'renew-form',save:'确认更新',back:'status'});break;
-     case 'detach-cloud':ask('解除此设备配对？','这会移除当前应用保存的测试日程、密钥和授权。其他设备及私有仓库中的日程将保留。再次连接需要配对文件和密码。','detach-confirm',{label:'解除配对',warn:true,back:'status'});break;
+     case 'renew-cloud':
+       sheet('renew','更新授权',`<p class="help">在 Mac 配对工具里选「新建授权」，默认永不过期。更新后会保留本机日程、未上传的修改和本机解锁密码。</p>
+       ${PhiWelcome.source()}${input('配对密码','pass','','password','required autocomplete="off"')}`,{form:'renew-form',save:'确认更新',back:'status'});
+       PhiWelcome.bindSource($('#renew-form'));break;
+     case 'detach-cloud':ask('解除此设备配对？','这会移除当前应用保存的测试日程、密钥和授权。其他设备及私有仓库中的日程将保留。再次连接需要配对码或文件，以及配对密码。','detach-confirm',{label:'解除配对',warn:true,back:'status'});break;
      case 'detach-confirm':Promise.resolve().then(H.releaseDevice).catch(err=>formError(err.message));break;
      default:return false;
    }

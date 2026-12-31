@@ -80,14 +80,14 @@ async function fetchPair(text,password){
 }
 async function renew(form){
   if(S.locked||S.memory||S.write!=='saved')throw new Error('请等待本机存储完成。');
-  const file=form.elements.file.files[0],pw=form.elements.pass.value;
+  const text=await PhiWelcome.readSource(form),pw=form.elements.pass.value;
   form.elements.pass.value='';
-  if(!file?.size||file.size>4096||!pw)throw new Error('请选择加密配对文件并输入对应密码。');
+  if(!pw)throw new Error('请输入对应的配对密码。');
   stopCloud();
   try{
-    const latestHead=await fetchPair(await file.text(),pw),old=PhiVault.cloud();
+    const latestHead=await fetchPair(text,pw),old=PhiVault.cloud();
     if(!old||old.access.secret!==latestHead.access.secret||latestHead.rev<old.rev||
-      latestHead.rev===old.rev&&latestHead.sha!==old.sha)throw new Error('文件属于其他日程或远端版本回退，已保留现有设置。');
+      latestHead.rev===old.rev&&latestHead.sha!==old.sha)throw new Error('配对信息属于其他日程或远端版本回退，已保留现有设置。');
     await PhiVault.save(S.data,{...old,access:latestHead.access});
     localUpdated();hide();toast('已更新本机授权，保留所有未传修改。');
   }finally{startCloud()}
@@ -287,6 +287,7 @@ function displayLock(error='',canRetry=false){
    <p>${canRetry?'请保留现有网站数据后再重试。':parked==='changed'?'本页有临时草稿。关闭或刷新此页会丢失这些草稿。':parked?'有未存入本机的修改，请用锁定前的口令解锁。关闭或刷新此页会丢失这些修改。':'输入此浏览器的本机口令。'}</p>
    <form id="unlock" autocomplete="off">
    ${canRetry?'':H.input('本机口令','pass','','password','required autocomplete="current-password"')}
+   ${canRetry||parked?'':`<label class="remember-device"><input type="checkbox" name="remember"><span>信任此设备，下次自动打开</span></label>`}
    <div role="alert" class="error"${!error?' hidden':''}>${e(error)}</div>
    <button class="primary" type="submit">${I(canRetry?'sync':'lock',16)}${canRetry?'重新载入':'解锁'}</button>
    </form></section></main>`;
@@ -438,6 +439,7 @@ async function unlock(form){
   const entryVisibility=lastHidden;
   try{
     const pass=new FormData(form).get('pass');
+    const remember=!parked&&form.elements.remember?.checked===true;
     let prior,readOnly=false;
     if(parked==='changed'){
       if(shadowFallback){await PhiVault.parkChanged(shadowFallback);shadowFallback=null;}
@@ -465,7 +467,13 @@ async function unlock(form){
       }
     }
     const data=prior?prior.data:await PhiVault.open(pass);
-    S.data=PhiSchema.validate(data);S.protected=true;S.locked=false;S.phase++;parked=false;
+    PhiSchema.validate(data);
+    if(remember){
+      // Apply only to this previously verified, clean and unlocked local snapshot.
+      await PhiVault.setPassword(pass,'');
+      localUpdated();
+    }
+    S.data=data;S.protected=!remember;S.locked=false;S.phase++;parked=false;
     S.write=prior?.write||'saved';
     if(readOnly)showRecovery(prior);
     else if(prior){
@@ -476,7 +484,7 @@ async function unlock(form){
       if(S.write!=='saved')toast('此页尚未保存。请先创建备份，再处理版本冲突。');
     }else if(landing)initialSection();else go('today');
     watchChanges();
-    if(document.hidden||lastHidden!==entryVisibility){needsLock=true;mask()}
+    if(S.protected&&(document.hidden||lastHidden!==entryVisibility)){needsLock=true;mask()}
   }catch(err){
     if(!parked){PhiVault.lock();S.data=null;S.locked=true}
     const target=$('.error',form);
@@ -617,7 +625,7 @@ document.addEventListener('change',ev=>{
   }
   if(form.id==='password-form'&&el.name==='remove'){
     ['pass','confirm'].forEach(n=>{form.elements[n].disabled=el.checked;form.elements[n].closest('label').hidden=el.checked});
-    $('button[type=submit]',form).textContent=el.checked?'移除口令':'保存口令';
+    $('button[type=submit]',form).textContent=el.checked?'改为自动打开':'保存口令';
   }
   if(form.id==='rules-form'&&el.name==='from'&&allowedDate(el.value)&&el.checkValidity()){
     const origin=JSON.parse(form.dataset.base).from;
