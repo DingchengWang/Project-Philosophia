@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Φιλοσοφία</title>
+  <defs>
+    <linearGradient id="pine" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop stop-color="#225748"/>
+      <stop offset="1" stop-color="#143f37"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#pine)" d="M64 0C95 0 106 0 117 11S128 33 128 64C128 95 128 106 117 117S95 128 64 128C33 128 22 128 11 117S0 95 0 64C0 33 0 22 11 11S33 0 64 0Z"/>
+  <g fill="#fff7e6">
+    <path fill-rule="evenodd" d="M64 37C86.4 37 101 47.6 101 64S86.4 91 64 91 27 80.4 27 64 41.6 37 64 37ZM64 41C47.6 41 38.4 49.6 38.4 64S47.6 87 64 87 89.6 78.4 89.6 64 80.4 41 64 41Z"/>
+    <path d="M47 22H81V25.5C72 25.8 69.3 27 69.3 32.5V95.5C69.3 101 72 102.2 81 102.5V106H47V102.5C56 102.2 58.7 101 58.7 95.5V32.5C58.7 27 56 25.8 47 25.5Z"/>
+  </g>
+  <circle cx="95.5" cy="32.5" r="4.35" fill="#e6c98a"/>
+</svg>

@@ -1,0 +1,274 @@
+(function(){
+  'use strict';
+  const target=Object.freeze({owner:'DingchengWang',repo:'Philosophia-Sync-Test',repoId:1519929841,branch:'main',path:'state/board.json'});
+  const site='https://dingchengwang.github.io/Project-Philosophia/';
+  const POLL=15000, COMBINE=1200, SPACING=10000;
+  function check(value,code){if(!value)throw Object.assign(new Error(code),{code})}
+  function transport(access){
+    check(isSecureContext&&window.top===window&&new URL('./',location.href).href===site,'origin');
+    PhiCloudBox.validateAccess(access);
+    return PhiCloudTransport.create({...target,token:access.token});
+  }
+  // Treat objects with the same values and different field order as equal.
+  function equal(a,b){
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    const ka=Object.keys(a);
+    if(ka.length!==Object.keys(b).length)return false;
+    return ka.every(k=>Object.hasOwn(b,k)&&equal(a[k],b[k]));
+  }
+  function nextCloud(access,head,writer){
+    return {access,base:head.state,rev:head.rev,sha:head.sha,confirmedAt:Date.now(),
+      ...(writer?{writer}:{}),...(head.receipts?{receipts:head.receipts}:{})};
+  }
+  async function read(api,access,signal,etag){
+    const r=await api.read({signal,etag});
+    if(r.unchanged)return null;
+    check(!r.missing,'missing');
+    const head=await PhiCloudBox.open(access.secret,r.text);
+    return {...head,sha:r.sha,etag:r.etag};
+  }
+  async function connect(text,password,signal){
+    const access=await PhiCloudBox.readPair(text,password);
+    const api=transport(access);
+    const head=await read(api,access,signal);
+    check(!signal?.aborted,'aborted');
+    return nextCloud(access,head);
+  }
+  function create(hooks){
+    let stopped=false, timer, current, job, queued=false, nextAt=0, failCount=0;
+    let lastWrite=0, cache=null, choice=null, outstanding=null, blocked='',checkedAt=0;
+    const {active,canApply,before,getData,commit,notify}=hooks;
+    const status=(code,extra={})=>{
+      if(!stopped)notify({code,checkedAt,...extra});
+    };
+    function upcoming(delay){
+      clearTimeout(timer);
+      if(stopped||document.hidden||blocked)return;
+      const wait=Math.max(delay,nextAt-Date.now());
+      timer=setTimeout(()=>{timer=null;void begin()},Math.min(2147483647,Math.max(0,wait)));
+    }
+    function markDirty(){
+      if(stopped)return;
+      choice=null;outstanding=null;
+      if(blocked&&['too_large','candidate'].includes(blocked))blocked='';
+      if(blocked)return;
+      status(navigator.onLine===false?'offline':'pending');
+      if(job)queued=true;
+      else upcoming(COMBINE);
+    }
+    function retry(how='event'){
+      if(stopped||document.hidden||blocked)return;
+      if(job){queued=true;return;}
+      upcoming(how==='now'?0:100);
+    }
+    function pause(){
+      clearTimeout(timer);timer=null;
+      if(current)current.abort();
+    }
+    function stop(){
+      stopped=true;pause();cache=null;outstanding=null;choice=null;
+      for(const [node,type,fn] of subscriptions)node.removeEventListener(type,fn);
+    }
+    function resolve(answers,stamp){
+      check(outstanding&&stamp===outstanding.stamp,'changed');
+      check(outstanding.rows.every(row=>['local','remote'].includes(answers[row.id])),'selection');
+      choice={...outstanding,answers:{...outstanding.answers,...answers}};
+      retry('now');
+    }
+    let conflictId=0;
+    function sameSession(cloud){
+      if(stopped||!active()||document.hidden)return false;
+      const latest=PhiVault.cloud();
+      return latest&&latest.sha===cloud.sha&&latest.rev===cloud.rev&&latest.access.token===cloud.access.token;
+    }
+    const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    function conflict(merged,head,local,answers){
+      choice=null;
+      if(!outstanding||outstanding.sha!==head.sha||!equal(outstanding.local,local)||!equal(outstanding.rows,merged.conflicts)){
+        outstanding={rows:merged.conflicts,local,sha:head.sha,stamp:++conflictId,answers,
+          projects:head.state.projects.map(({id,name})=>({id,name}))};
+      }
+      status('conflict',{count:outstanding.rows.length,stamp:outstanding.stamp});
+      return POLL;
+    }
+    function guardProgress(cloud,head){
+      const observed=cloud.observed||cloud;
+      check(head.sha===observed.sha?head.rev===observed.rev:head.rev>observed.rev,'rollback');
+      check(head.sha===cloud.sha?head.rev===cloud.rev&&equal(head.state,cloud.base)&&
+        equal(head.receipts||{},cloud.receipts||{}):head.rev>cloud.rev,'rollback');
+      if(cloud.receipts)for(const actor of Object.keys(cloud.receipts)){
+        check(Object.hasOwn(head.receipts||{},actor),'rollback');
+      }
+    }
+    async function round(signal){
+      if(stopped||document.hidden)return POLL;
+      if(navigator.onLine===false){status('offline');return POLL;}
+      await before();
+      if(stopped||document.hidden||!active())return 2500;
+      let cloud=PhiVault.cloud();
+      if(!cloud)return POLL;
+      if(cloud.nextAt>Date.now()){
+        nextAt=cloud.nextAt;status('rate',{nextAt});return nextAt-Date.now();
+      }
+      const api=transport(cloud.access);
+      const canContinue=()=>!signal.aborted&&sameSession(cloud);
+      const busy=()=>{if(!stopped&&!document.hidden)status('waiting');return POLL;};
+      if(!outstanding)status('syncing');
+      const conditional=cache?.sha===cloud.sha&&!cloud.observed&&!cloud.intent&&!choice?cache.etag:null;
+      let head=await read(api,cloud.access,signal,conditional);
+      if(!canContinue())return busy();
+      if(!head)head={state:cloud.base,receipts:cloud.receipts,rev:cloud.rev,sha:cloud.sha,etag:conditional};
+      guardProgress(cloud,head);
+      nextAt=0;
+      cache={sha:head.sha,etag:head.etag};
+      const ownReceipt=cloud.intent&&head.receipts?.[cloud.writer]===cloud.intent.id;
+      // Saving an observed high-water mark is necessary even if a draft or a
+      // decision prevents applying that version to the currently visible editor.
+      async function remember(dispute){
+        if(cloud.observed?.sha===head.sha&&(!dispute||cloud.review))return;
+        const updated={...cloud,observed:{rev:head.rev,sha:head.sha}};
+        if(dispute&&!cloud.review)updated.review={sha:head.sha,state:head.state};
+        await commit(getData(),updated,false);cloud=updated;
+      }
+      if(head.sha!==cloud.sha){
+        const local=structuredClone(getData());
+        let merged=local;
+        // If another device edited our acknowledged revision, its edits must be
+        // compared against what we actually sent, including a later local undo.
+        let ancestor=ownReceipt?cloud.intent.snapshot:cloud.base;
+        if(!equal(local,head.state)){
+          let proposed=local;
+          const reviewed=choice||outstanding;
+          const answers=reviewed&&reviewed.sha===head.sha&&equal(reviewed.local,local)?reviewed.answers:{};
+          let result;
+          try{
+            if(cloud.review&&cloud.review.sha!==head.sha){
+              // Preserve the previous contested version as an ancestor. A
+              // remote revert is an edit too; it must not revive a rejected delete.
+              proposed=PhiCloudMerge.merge(ancestor,local,cloud.review.state).data;
+              ancestor=cloud.review.state;
+            }
+            result=PhiCloudMerge.merge(ancestor,proposed,head.state,answers);
+          }catch{check(false,'candidate')}
+          if(result.conflicts.length){
+            await remember(true);
+            if(!canContinue()||!equal(local,getData()))return busy();
+            return conflict(result,head,local,answers);
+          }
+          merged=result.data;
+        }
+        const visible=!equal(merged,local);
+        if(visible&&!canApply()){await remember(false);return busy();}
+        if(!canContinue())return busy();
+        const updated=nextCloud(cloud.access,head,cloud.writer);
+        await commit(merged,updated,visible);
+        cloud=updated;
+        if(!canContinue())return busy();
+      }
+      outstanding=null;choice=null;
+      if(!cloud.intent&&equal(getData(),cloud.base)){
+        checkedAt=Date.now();failCount=0;status('synced');return POLL;
+      }
+      if(Date.now()<lastWrite+SPACING){
+        status('pending');return lastWrite+SPACING-Date.now();
+      }
+      // An unresolved operation keeps its original identity and immutable
+      // snapshot. If GitHub already has it, the receipt above prevents replay.
+      const writer=cloud.writer||randomId();
+      const intent=cloud.intent||{id:randomId(),snapshot:structuredClone(getData())};
+      const rev=cloud.rev+1,receipts={...cloud.receipts,[writer]:intent.id};
+      let packet;
+      try{packet=await PhiCloudBox.seal(cloud.access.secret,intent.snapshot,rev,receipts)}
+      catch(e){if(e.code==='too_large')throw e;check(false,'candidate')}
+      if(!canContinue())return busy();
+      const newlyStaged=!cloud.intent;
+      if(newlyStaged){
+        if(!equal(intent.snapshot,getData())){status('pending');return COMBINE;}
+        const staged={...cloud,writer,intent};
+        await commit(getData(),staged,false);
+        cloud=staged;
+      }
+      if(!canContinue())return busy();
+      await PhiVault.assertCurrent();
+      if(!canContinue())return busy();
+      lastWrite=Date.now();
+      let result;
+      try{result=await api.write({sha:cloud.sha,text:packet,signal})}
+      catch(err){
+        // A definitive rejection of a NEW operation is different from a lost
+        // response. Never replay a superseded, definitely unsent edit later.
+        if(newlyStaged&&canContinue()&&(['public','identity','config','denied'].includes(err.code)||
+            err.status>=400&&err.status<500)){
+          const updated={...cloud};delete updated.intent;
+          await commit(getData(),updated,false);
+        }
+        throw err;
+      }
+      if(stopped||signal.aborted)return POLL;
+      await before();
+      if(!canContinue())return busy();
+      const updated=nextCloud(cloud.access,{state:intent.snapshot,rev,sha:result.sha,receipts},writer);
+      await commit(getData(),updated,false);
+      cloud=updated;
+      cache=null;
+      if(!canContinue())return busy();
+      checkedAt=Date.now();failCount=0;
+      if(equal(getData(),intent.snapshot)){status('synced');return POLL;}
+      status('pending');return SPACING;
+    }
+    async function failure(e){
+      if(stopped||document.hidden)return POLL;
+      if(e.code==='conflict'){cache=null;if(failCount++>=4){blocked='rejected';status('rejected');return POLL;}status('pending');return 800+Math.random()*850;}
+      if(e.code==='rate'){
+        const wait=Math.min(86400000,Math.max(e.retryAfterMs||60000,60000*(2**Math.min(failCount++,4))));
+        nextAt=Date.now()+wait;
+        const meta=PhiVault.cloud();
+        if(meta&&active()){
+          try{await commit(getData(),{...meta,nextAt},false)}
+          catch{status('local');return wait}
+        }
+        status('rate',{nextAt});return wait;
+      }
+      if(e.code==='http'&&e.status>=400&&e.status<500){blocked='rejected';status('rejected');return POLL;}
+      if(['denied','identity','public','integrity','too_large','origin','invalid_response','missing','rollback','candidate','config'].includes(e.code)){
+        blocked=e.code;status(blocked);return POLL;
+      }
+      if(e.code==='STALE'||e.code==='LOCKED'||e.code==='UNAVAILABLE'||e.code==='INVALID'){
+        status('local');return POLL;
+      }
+      const delay=Math.min(120000,2200*(2**Math.min(6,failCount++)));
+      status(navigator.onLine===false||e.code==='offline'?'offline':'retry');
+      return delay;
+    }
+    function begin(){
+      if(stopped||document.hidden||blocked||job)return;
+      if(nextAt>Date.now()){upcoming(1);return;}
+      current=new AbortController();
+      const c=current,limit=setTimeout(()=>c.abort(),35000);
+      job=round(c.signal).catch(failure).then(delay=>{
+        clearTimeout(limit);
+        current=null;job=null;
+        const rush=queued;queued=false;
+        if(!stopped)upcoming(rush?Math.min(delay,300):delay);
+      });
+      return job;
+    }
+    const returned=()=>{if(document.hidden)pause();else retry()};
+    const disconnected=()=>{if(!blocked)status('offline');pause()};
+    const subscriptions=[
+      [window,'online',returned],[window,'offline',disconnected],
+      [window,'focus',returned],[window,'pageshow',returned],
+      [window,'pagehide',pause],[document,'visibilitychange',returned]
+    ];
+    for(const [node,type,fn] of subscriptions)node.addEventListener(type,fn);
+    status('syncing');upcoming(0);
+    return Object.freeze({
+      stop,markDirty,retry,resolve,
+      conflicts:()=>outstanding?structuredClone({stamp:outstanding.stamp,rows:outstanding.rows,projects:outstanding.projects}):null,
+      recheck(){blocked='';failCount=0;cache=null;outstanding=null;choice=null;retry('now')},
+      get busy(){return !!job}
+    });
+  }
+  globalThis.PhiCloud=Object.freeze({create,connect,equal,site});
+})();

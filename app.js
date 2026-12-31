@@ -1,0 +1,739 @@
+(function(){
+'use strict';
+const H=Phi;
+const {D,I,S,e,$,$$,key,button,iconBtn,hide,sheet,formError,ask,dayText,shortDate,stars,proj,find,markup,autoFit,wd,allowedDate}=H;
+const app=$('#app'),viewport=$('#device'),preview=$('#preview'),overlay=$('#overlay'),notice=$('#message');
+const historyStack=[];
+let serial=0, latest=Promise.resolve(), feedback, lockedBusy=false, hidingSince=0, needsLock=false, parked=false, lastHidden=0, formBusy=false, shadowFallback=null;
+let drafts={},watcher=null,recovering=false;
+let synchronizer=null, welcome=null;
+S.cloud={code:'locked',checkedAt:0};
+function onSync(info){
+  S.cloud=info;
+  document.documentElement.dataset.cloudState=info.code;
+  updateStoreUI();
+}
+function stopCloud(){
+  synchronizer?.stop();synchronizer=null;
+  S.cloud={code:'locked',checkedAt:0};
+  document.documentElement.dataset.cloudState='locked';
+}
+function maySync(){
+  return !S.memory&&!S.locked&&!recovering&&!lockedBusy&&!formBusy&&!needsLock&&!parked&&
+    !hidingSince&&!document.hidden&&S.write==='saved';
+}
+function allowRemote(){
+  return maySync()&&(!S.overlay||S.overlay==='status')&&!S.draft&&!composing&&!demoActive();
+}
+function showSynced(data,fromOtherWindow=false){
+  S.data=data;
+  if(S.project&&!proj(S.project))S.project='';
+  if(S.refFilter!=='全部'&&!data.refs.some(r=>r.category===S.refFilter))S.refFilter='全部';
+  if(S.statsSource!=='demo'&&S.statsProject?.startsWith('p:')&&!proj(S.statsProject.slice(2)))S.statsProject='';
+  historyStack.length=0;S.visibleGroups={};clearToast();render();
+  toast(fromOtherWindow?'已读取此设备上其他窗口的更改':'已收到其他设备的更改');
+}
+async function saveRemote(data,cloud,visible){
+  if(!maySync()||visible&&!allowRemote())throw Object.assign(new Error('稍后重试'),{code:'LOCKED'});
+  if(visible)showSynced(data);
+  await persist(cloud);
+  if(S.write!=='saved')throw Object.assign(new Error('仍在保存本机修改'),{code:'UNAVAILABLE'});
+}
+function startCloud(){
+  if(S.memory||S.locked||recovering||synchronizer)return;
+  synchronizer=PhiCloud.create({
+    active:maySync,canApply:allowRemote,getData:()=>S.data,
+    before:async()=>{await latest;await watcher?.check();await latest;},
+    notify:onSync,commit:saveRemote
+  });
+}
+H.cloudConflicts=()=>synchronizer?.conflicts();
+H.checkCloud=()=>synchronizer?.recheck();
+H.resolveCloud=(choices,stamp)=>{
+  if(!synchronizer||synchronizer.conflicts()?.stamp!==stamp){
+    hide();toast('内容又有更新，请重新核对两边的修改。');return;
+  }
+  synchronizer.resolve(choices,stamp);
+  hide();onSync({code:'syncing',checkedAt:S.cloud.checkedAt});
+};
+function releaseDevice(){
+  const cloud=PhiVault.cloud();
+  if(!synchronizer||synchronizer.busy||S.cloud.code!=='synced'||!cloud||cloud.intent||cloud.observed||cloud.review||
+     S.write!=='saved'||S.draft||Object.keys(drafts).length||!PhiCloud.equal(S.data,cloud.base))
+    throw new Error('这台设备还有待传修改或草稿。请先提交并等待同步。');
+  stopCloud();lockedBusy=true;
+  return PhiVault.detach().then(()=>{
+    watcher?.notify();watcher?.stop();watcher=null;
+    PhiVault.lock();lockedBusy=false;S.locked=true;S.data=null;location.reload();
+  }).catch(err=>{
+    lockedBusy=false;maybeLock();startCloud();
+    if(err.code==='STALE')handleSaveError(err);
+    throw new Error('本机版本已有变化，未解除配对。请先重新打开。');
+  });
+}
+H.releaseDevice=releaseDevice;
+async function fetchPair(text,password){
+  const controller=new AbortController(),limit=setTimeout(()=>controller.abort(),35000);
+  try{return await PhiCloud.connect(text,password,controller.signal)}
+  catch(err){throw new Error(H.cloudMessage(err.code,true))}
+  finally{clearTimeout(limit)}
+}
+async function renew(form){
+  if(S.locked||S.memory||S.write!=='saved')throw new Error('请等待本机存储完成。');
+  const file=form.elements.file.files[0],pw=form.elements.pass.value;
+  form.elements.pass.value='';
+  if(!file?.size||file.size>4096||!pw)throw new Error('请选择加密配对文件并输入对应密码。');
+  stopCloud();
+  try{
+    const latestHead=await fetchPair(await file.text(),pw),old=PhiVault.cloud();
+    if(!old||old.access.secret!==latestHead.access.secret||latestHead.rev<old.rev||
+      latestHead.rev===old.rev&&latestHead.sha!==old.sha)throw new Error('文件属于其他日程或远端版本回退，已保留现有设置。');
+    await PhiVault.save(S.data,{...old,access:latestHead.access});
+    localUpdated();hide();toast('已更新本机授权，保留所有未传修改。');
+  }finally{startCloud()}
+}
+function welcomeScreen(){
+  S.locked=true;
+  document.documentElement.dataset.cloudState='welcome';
+  welcome=PhiWelcome.start({host:app,
+    preview(){
+      welcome.close();welcome=null;
+      S.data=PhiSchema.validate(PhiSample.create());S.locked=false;S.memory=true;S.protected=false;S.phase++;
+      initialSection();onSync({code:'demo',checkedAt:0});
+    },
+    async connect({text,password,trust}){
+      if(!allowedStorage||S.memory)throw new Error('此浏览器无法安全保存日程。请在 Safari 的独立网页应用中打开。');
+      if(window.self!==window.top||document.hidden)throw new Error('请从网站或已安装的图标直接打开。');
+      const cloud=await fetchPair(text,password);
+      if(document.hidden)throw new Error('已暂停。请在当前设备上重新确认。');
+      try{await PhiVault.enroll(cloud.base,cloud,trust?'':password)}
+      catch(err){throw new Error(err.code==='STALE'?'其他窗口已经配对，请刷新。':'本机加密保存未完成，请检查浏览器存储空间。')}
+      welcome.close();welcome=null;
+      S.data=PhiSchema.validate(structuredClone(cloud.base));S.protected=!trust;S.locked=false;S.phase++;S.write='saved';
+      initialSection();watchChanges();startCloud();
+      if(document.hidden){needsLock=S.protected;maybeLock()}
+      if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
+      toast('已连接加密测试日程');
+    }
+  });
+  ready();
+}
+const entry=new URLSearchParams(location.search);
+let landing=entry.get('view')||'today';
+function initialSection(){
+  const target=landing;
+  landing='';
+  const date=entry.get('date');
+  if(target&&allowedDate(date))S.date=S.month=date;
+  if(target==='week'||target==='stats'){
+    S.view=target;
+    S.periodKind=entry.get('period')==='month'?'month':'week';
+  }
+  render(true);
+  if(target==='sync')H.status();
+}
+function watchChanges(){
+  if(S.memory||watcher||typeof PhiWatch==='undefined')return;
+  watcher=PhiWatch.start({
+    guardSecurity:securityEligible, onSecurity:sealAfterChange,
+    guard:()=>!recovering&&!S.memory&&!S.locked&&!S.overlay&&!S.draft&&!Object.keys(drafts).length
+      &&!lockedBusy&&!formBusy&&!needsLock&&!parked&&!hidingSince&&!composing&&S.write==='saved',
+    apply(data){
+      const old=S.data;
+      try{
+        if(!PhiCloud.equal(data,old))showSynced(data,true);
+        synchronizer?.retry();
+      }catch(err){S.data=old;throw err}
+    },
+    onBlocked(err){
+      if(err.code==='UNAVAILABLE')return;
+      if(err.securityChanged){
+        PhiVault.lock();S.protected=!!err.protected;
+        displayLock(S.protected?'本机口令已更新，请使用新口令解锁。':'本机资料或解锁方式已变化，请重新打开。',!S.protected);
+        return;
+      }
+      S.write='stale';updateStoreUI();toast('本机资料或口令已改变。为避免覆盖，请重新打开。');
+    }
+  });
+}
+function localUpdated(){watcher?.notify()}
+H.localUpdated=localUpdated;
+H.checkLocal=()=>{refreshDay();if(S.cloud.code==='waiting')synchronizer?.retry();return watcher?.check()};
+H.draftDays=()=>[...new Set([...Object.keys(drafts),...(S.draft?[S.date]:[])])].sort();
+function demoActive(){return S.view==='stats'&&S.statsSource==='demo'}
+function confirmLeave(){
+  return !$('#overlay form[data-changed="1"]')||confirm('关闭会放弃这次未保存的修改。是否关闭？');
+}
+
+const isLocal=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const allowedStorage=globalThis.isSecureContext&&(location.protocol==='https:'||isLocal);
+function ready(){document.documentElement.dataset.ready='true'}
+function toast(message,undo=false){
+  if(S.memory&&undo)message=message.replace('已保存','已更新')+' · 仅本页';
+  clearTimeout(feedback);
+  notice.innerHTML=`<div>${I('info',17)}<span>${e(message)}</span>${undo?button('undo','撤销'):''}${iconBtn('toast-close','close','关闭提示','','',15)}</div>`;
+  feedback=setTimeout(clearToast,undo?7200:4200);
+}
+function clearToast(){clearTimeout(feedback);notice.replaceChildren()}
+function updateStoreUI(){
+  $$('.storage-state',app).forEach(b=>{
+    b.innerHTML=I(H.storeIcon(),17)+`<span>${H.storeLabel()}</span>`;
+    b.classList.toggle('unwritten',S.write==='error'||S.write==='stale');
+    b.title=H.storeLabel();
+    b.setAttribute('aria-label',`${H.storeLabel()}，查看存储状态`);
+  });
+  const label=$('#cache-status');if(label)label.textContent=H.cacheText();
+  H.paintCloud?.();
+}
+function setFrame(){
+  document.body.dataset.device=S.device;
+  preview.innerHTML=S.device==='mac'?'':`<div class="preview-title"><img src="./assets/brand.svg" alt=""><b>设备预览</b></div>${H.switcher()}${button('device',I('close',16)+'<span>返回全宽</span>','退出设备预览','preview-exit',key('device','mac'))}`;
+  $$('.tools .device-picker',app).forEach(x=>x.outerHTML=H.switcher());
+}
+function render(reset=false){
+  if(!S.data||S.locked||recovering)return;
+  const scroll=$('#main')?.scrollTop||0;
+  const onRail=$('.rail-projects')?.scrollTop||0;
+  const wasInput=document.activeElement?.matches('#quick textarea');
+  app.innerHTML=markup();
+  $('.workspace',app).append(notice);
+  const main=$('#main');main.scrollTop=reset?0:scroll;
+  if($('.rail-projects'))$('.rail-projects').scrollTop=onRail;
+  if(S.draft)autoFit($('#quick textarea'));
+  if(wasInput&&$('#quick textarea'))$('#quick textarea').focus({preventScroll:true});
+  if(S.view==='week')H.updatePinned?.();
+  updateStoreUI();ready();
+}
+function handleSaveError(err){
+  S.write=err.code==='STALE'?'stale':'error';
+  updateStoreUI();
+  toast(S.write==='stale'?'另一个页面已更新。此页尚未保存，请点存储状态。':'本次修改未能保存，请保留此页并检查存储。');
+}
+function persist(meta){
+  if(S.memory||S.locked)return Promise.resolve();
+  const ticket=++serial,phase=S.phase;
+  S.write='pending';updateStoreUI();
+  latest=PhiVault.save(S.data,meta).then(()=>{
+    if(ticket!==serial||phase!==S.phase)return;
+    S.write='saved';if(!meta)synchronizer?.markDirty();updateStoreUI();localUpdated();
+  },err=>{if(ticket===serial&&phase===S.phase)handleSaveError(err);});
+  return latest;
+}
+async function waitSave(){
+  await latest;
+  if(!S.memory&&S.write!=='saved')throw Error('仍有未保存的修改，请先检查存储状态。');
+}
+function change(message,mutate,{keepSheet=false,undo=true}={}){
+  if(S.locked||lockedBusy||recovering)return;
+  if(demoActive()){toast('示例趋势只读，请先返回本机记录。');return;}
+  const previous=S.data, next=structuredClone(previous);
+  mutate(next);
+  try{PhiSchema.validate(next);if(!S.memory)PhiCloudBox.validateState(next)}catch(err){if(S.overlay)formError(err.message);else toast(err.message);return;}
+  if(undo){
+    historyStack.push(previous);
+    const max=previous.tasks.length>2000?3:16;
+    if(historyStack.length>max)historyStack.shift();
+  }else historyStack.length=0;
+  if(!keepSheet)hide({restore:false});
+  S.data=next;render();
+  if(S.memory){toast(message,undo);return true;}
+  clearToast();
+  const saved=persist(),version=serial,epoch=S.phase;
+  saved.then(()=>{if(serial===version&&epoch===S.phase&&S.write==='saved'&&!S.locked)toast(message,undo);});
+  return true;
+}
+function undo(){
+  if(demoActive()){toast('示例趋势只读，请先返回本机记录。');return;}
+  if(!historyStack.length){toast('本次会话没有可撤销的修改');return;}
+  hide();S.data=historyStack.pop();
+  if(S.project&&!proj(S.project))S.project='';
+  if(S.refFilter!=='全部'&&!S.data.refs.some(r=>r.category===S.refFilter))S.refFilter='全部';
+  render();persist();toast('已撤销上一次修改');
+}
+function rememberDraft(){
+  if(S.draft)drafts[S.date]=S.draft;else delete drafts[S.date];
+}
+function setDate(date){
+  if(!allowedDate(date)){toast('可选日期范围为 1901 至 2199 年。');return false;}
+  rememberDraft();
+  S.date=S.month=date;S.draft=drafts[date]||'';
+  delete drafts[date];return true;
+}
+function goDate(date){
+  if(demoActive())H.leaveExample?.();
+  if(!setDate(date))return;
+  hide({restore:false});S.view='today';S.project='';S.filter='all';
+  render(true);
+}
+function go(view,project=''){
+  if(demoActive())H.leaveExample?.();
+  hide({restore:false});
+  S.visibleGroups={};
+  if(view==='today')setDate(D.today());
+  if(view==='calendar')S.month=S.date;
+  if(view==='week')S.weekFilter='all';
+  if(view==='stats'){S.statsSource='local';S.graphEnd='';S.statsLimit=24;S.statsDay='';S.statsProject='';}
+  if(view!=='stats')S.statsSource='local';
+  S.view=view;S.filter='all';S.followFilter='all';S.refFilter='全部';S.project=project;S.query='';
+  render(true);
+}
+function displayLock(error='',canRetry=false){
+  stopCloud();
+  hide({restore:false});clearToast();historyStack.length=0;drafts={};S.data=null;S.draft='';S.query='';S.statsProject='';S.statsSource='local';S.statsDay='';S.graphEnd='';S.statsBeforeDemo=null;S.statsLimit=24;S.pending=null;S.inspect=null;S.refFilter='全部';S.project='';
+  S.locked=true;app.inert=false;S.phase++;serial++;S.view='today';S.date=S.month=D.today();S.visibleGroups={};
+  app.innerHTML=`<main class="lockpage"><section class="unlock">
+   <img src="./assets/brand.svg" width="54" height="54" alt=""><strong lang="el">Φιλοσοφία</strong>
+   <h1>${canRetry?'未能打开本地资料':'日程已锁定'}</h1>
+   <p>${canRetry?'请保留现有网站数据后再重试。':parked==='changed'?'本页有临时草稿。关闭或刷新此页会丢失这些草稿。':parked?'有未存入本机的修改，请用锁定前的口令解锁。关闭或刷新此页会丢失这些修改。':'输入此浏览器的本机口令。'}</p>
+   <form id="unlock" autocomplete="off">
+   ${canRetry?'':H.input('本机口令','pass','','password','required autocomplete="current-password"')}
+   <div role="alert" class="error"${!error?' hidden':''}>${e(error)}</div>
+   <button class="primary" type="submit">${I(canRetry?'sync':'lock',16)}${canRetry?'重新载入':'解锁'}</button>
+   </form></section></main>`;
+  if(canRetry)$('#unlock').dataset.retry='1';
+  ready();
+}
+// Only the supported editor fields can enter a temporary session. Never keep a password or a file.
+function captureEditor(){
+  const form=$('.sheet-form',overlay);
+  if(!form||!['task-form','project-form','ref-form','rules-form','review-form','template-form','legend-form','effort-form'].includes(form.id))return null;
+  const values=[...form.elements].filter(el=>el.name&&!['password','file','hidden'].includes(el.type))
+    .map(el=>({name:el.name,type:el.type,value:el.value,checked:!!el.checked}));
+  return {effort:H.captureEffort?.(form)||null,type:form.id,id:form.dataset.id||'',scope:form.dataset.scope||'',day:form.dataset.date||'',
+    kind:form.dataset.kind||'',source:form.dataset.base||'',quick:form.dataset.quick||'',dirty:form.dataset.changed||'',series:form.dataset.series||'off',configured:form.dataset.configured||'',skipped:form.dataset.skipped||'',values,
+    inspect:form.id==='review-form'?S.inspect:null,scroll:$('.sheet-body',overlay).scrollTop};
+}
+function restoreEditor(draft){
+  if(!draft)return;
+  const id=draft.id;
+  switch(draft.type){
+    case 'effort-form':H.effortForm(id,draft.day);break;
+    case 'task-form':H.taskForm(id);break;
+    case 'project-form':H.projectForm(id);break;
+    case 'ref-form':H.refForm(id);break;
+    case 'rules-form':H.rulesForm(draft.scope,JSON.parse(draft.source).from);break;
+    case 'review-form':H.review(draft.kind,draft.day);break;
+    case 'template-form':H.manageAction('template-settings',{dataset:{}});break;
+    case 'legend-form':H.manageAction('legend-settings',{dataset:{}});break;
+    default:return;
+  }
+  const form=$('.sheet-form',overlay);
+  if(!form||form.id!==draft.type)return;
+  form.dataset.changed=draft.dirty;
+  for(const {name,type,value,checked} of draft.values){
+    if(type==='radio'&&!checked)continue;
+    const el=form.elements.namedItem(name);
+    if(!el)continue;
+    if(type==='checkbox')el.checked=checked;
+    else el.value=value;
+  }
+  if(form.id==='task-form'){
+    form.dataset.quick=draft.quick;form.dataset.series=draft.series;form.dataset.skipped=draft.skipped;form.dataset.configured=draft.configured;H.refreshSeries(form);
+    $('#follow-block').hidden=!form.elements.follow.checked;
+    $('#clear-time').hidden=!(form.elements.start.value||form.elements.end.value);
+    $('#due-block').hidden=!form.elements.due.value;$('#add-due').hidden=!!form.elements.due.value;
+    form.elements.date.dispatchEvent(new Event('change',{bubbles:true}));
+    form.elements.title.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  if(form.id==='task-form'&&$('#meaning'))$('#meaning').textContent=S.data.settings.legend?.[form.elements.color.value]||'';
+  if(form.id==='review-form'&&draft.inspect){
+    S.inspect=draft.inspect;
+    $('#review-stars').innerHTML=stars(draft.kind==='week'?'form-week':'form',S.inspect.rating,S.inspect.extra);
+  }
+  H.restoreEffort?.(form,draft.effort);
+  if(form.id==='rules-form')H.previewRules(form);
+  $('.sheet-body',form).scrollTop=draft.scroll;
+}
+function mask(){document.documentElement.classList.add('obscured')}
+function unmask(){
+  if(!document.hidden&&!needsLock)document.documentElement.classList.remove('obscured');
+}
+
+function freezePayload(){
+  return {
+    data:S.data,write:S.write,draft:S.draft,drafts,editor:captureEditor(),
+    date:S.date,view:S.view,project:S.project,month:S.month,metric:S.metric,
+    periodKind:S.periodKind,statsProject:S.statsProject,statsDay:S.statsDay,
+    weekFilter:S.weekFilter,weekStyle:S.weekStyle
+  };
+}
+function securityEligible(){
+  return !S.memory&&!S.locked&&!recovering&&!lockedBusy&&!formBusy&&!parked&&
+    S.write!=='pending';
+}
+async function sealAfterChange(err){
+  if(!securityEligible())return;
+  if(err.detached){stopCloud();PhiVault.lock();S.write='stale';updateStoreUI();toast('本机已解除配对。此页保留未提交草稿，请先复制。');return;}
+  if(!err.protected)return;
+  lockedBusy=true;
+  mask();
+  try{
+    if(demoActive())H.leaveExample();
+    const hold=freezePayload();
+    if(hold.editor||hold.draft||Object.keys(hold.drafts).length||hold.write!=='saved'){
+      try{await PhiVault.parkChanged(hold)}
+      catch{shadowFallback=hold;}
+      parked='changed';
+    }else{PhiVault.lock();parked=false;}
+    S.protected=true;
+    displayLock(shadowFallback?'本机口令已更新。临时加密未完成，已遮挡此页，解锁时将重试。':'另一窗口已更新本机口令，请用新口令解锁。');
+  }finally{needsLock=false;lockedBusy=false;unmask()}
+}
+// An encrypted draft based on a different revision is never applied on top of
+// a newer collection. Give its owner a read-only copy until they choose to leave.
+function showRecovery(hold){
+  const draftsHere={...hold.drafts};
+  if(hold.draft)draftsHere[hold.date]=hold.draft;
+  const fields=hold.editor?.values?.filter(x=>x.value&&(!['checkbox','radio'].includes(x.type)||x.checked))||[];
+  const summary=[];
+  for(const [date,txt] of Object.entries(draftsHere))summary.push(`${date}\n${txt}`);
+  if(hold.editor){
+    summary.push('未提交的编辑\n'+fields.map(f=>`${f.name}　${f.value}`).join('\n'));
+    const effort=hold.editor.effort?.rows?.map(([date,m])=>`${date}　${m} 分钟`).join('\n');
+    if(effort)summary.push(effort);
+    if(hold.editor.inspect)summary.push('评分　'+H.starText(hold.editor.inspect));
+  }
+  recovering=true;S.write='stale';
+  app.innerHTML=`<main class="lockpage"><section class="unlock recovery-page">
+    <h1>旧页草稿 · 只读</h1>
+    <p>另一窗口已更新资料和口令。本页不会覆盖新版本。请复制需要的草稿；如有尚未写入的条目，可另存本页旧版的加密备份。</p>
+    ${summary.length?`<label class="field"><span>临时草稿（不在备份中）</span><textarea readonly rows="6">${e(summary.join('\n\n'))}</textarea></label>`:''}
+    ${button('export-full',I('download',17)+'导出本页旧版备份','','secondary')}
+    ${button('lock',I('lock',16)+'锁定','','secondary')}
+    ${button('exit-recovery','放弃本页副本并重开最新版','','primary')}
+  </section></main>`;
+}
+
+async function lock(){
+  if(S.locked||!S.protected){needsLock=false;unmask();return}
+  if(lockedBusy||formBusy){needsLock=true;mask();return}
+  lockedBusy=true;mask();
+  try{
+    await latest;
+    if(recovering){recovering=false;parked='changed';displayLock('旧页草稿仍在本机临时加密区。');return;}
+    if(demoActive())H.leaveExample();
+    const editor=captureEditor();
+    const keep=!!(editor||S.draft||Object.keys(drafts).length||S.write!=='saved');
+    if(keep){
+      const hold=freezePayload();
+      try{await PhiVault.park(hold)}
+      catch{shadowFallback=hold}
+      parked=true;
+    }else{
+      PhiVault.lock();parked=false;
+    }
+    displayLock(shadowFallback?'临时加密不可用，已遮挡本页。草稿仅留在内存，解锁后请及时备份。':'');
+  }finally{needsLock=false;lockedBusy=false;unmask()}
+}
+function maybeLock(){
+  if(document.hidden){mask();return}
+  if(lockedBusy||formBusy)return;
+  if(needsLock&&!S.locked&&S.protected){void lock();return}
+  needsLock=false;unmask();
+}
+async function unlock(form){
+  if(form.dataset.retry){location.reload();return}
+  if(lockedBusy)return;
+  lockedBusy=true;
+  const entryVisibility=lastHidden;
+  try{
+    const pass=new FormData(form).get('pass');
+    let prior,readOnly=false;
+    if(parked==='changed'){
+      if(shadowFallback){await PhiVault.parkChanged(shadowFallback);shadowFallback=null;}
+      const resume=await PhiVault.resumeChanged(pass);
+      prior=resume.payload;readOnly=!resume.writable;
+    }else if(parked){
+      if(shadowFallback){
+        await PhiVault.checkPassword(pass);prior=shadowFallback;shadowFallback=null;
+      }else prior=await PhiVault.resume(pass);
+      // If the key changed while this page was already asleep, the old
+      // passphrase authenticates only its pending draft. Do not show it yet.
+      let credential;
+      try{credential=await PhiVault.checkSecurity(()=>true)}
+      catch(err){
+        try{await PhiVault.park(prior)}catch{shadowFallback=prior;}
+        displayLock('暂时无法核对本机口令状态，已保留草稿。请稍后重试。');
+        return;
+      }
+      if(credential?.detached){PhiVault.lock();parked=false;S.protected=false;displayLock('此设备已解除配对。',true);return;}
+      if(credential?.protected){
+        try{await PhiVault.parkChanged(prior)}catch{shadowFallback=prior;}
+        parked='changed';
+        displayLock('已验证原草稿。另一窗口更新过口令，请再输入当前口令。');
+        return;
+      }
+    }
+    const data=prior?prior.data:await PhiVault.open(pass);
+    S.data=PhiSchema.validate(data);S.protected=true;S.locked=false;S.phase++;parked=false;
+    S.write=prior?.write||'saved';
+    if(readOnly)showRecovery(prior);
+    else if(prior){
+      drafts=prior.drafts;
+      for(const key of ['metric','periodKind','statsProject','statsDay','weekStyle','weekFilter'])if(prior[key]!==undefined)S[key]=prior[key];
+      Object.assign(S,{date:prior.date,month:prior.month,view:prior.view,project:prior.project,draft:prior.draft});
+      render(true);restoreEditor(prior.editor);
+      if(S.write!=='saved')toast('此页尚未保存。请先创建备份，再处理版本冲突。');
+    }else if(landing)initialSection();else go('today');
+    watchChanges();
+    if(document.hidden||lastHidden!==entryVisibility){needsLock=true;mask()}
+  }catch(err){
+    if(!parked){PhiVault.lock();S.data=null;S.locked=true}
+    const target=$('.error',form);
+    if(!target){displayLock('无法重新打开资料。请保留本机数据。',true);return;}
+    target.hidden=false;target.textContent=err.code==='AUTH'?'口令不正确或本地数据未通过验证。':'无法打开这份资料，请保留当前浏览器数据。';
+    form.reset();$('[name=pass]',form)?.focus();
+  }finally{lockedBusy=false;maybeLock();if(!S.locked){await watcher?.check();startCloud()}}
+}
+Object.assign(H,{change,render,toast,go,goDate,setDate,lock,persist,waitSave});
+function doQuick(){
+  const text=$('#quick textarea').value;
+  if(!text.trim()){H.taskForm();return;}
+  if(text.includes('\n')){
+    H.taskForm('',{title:text});
+    $('#task-form').dataset.quick='1';return;
+  }
+  const original=S.draft;S.draft='';S.filter='all';
+  if(!change('已添加事项',d=>d.tasks.push(H.makeRow({title:text})))){S.draft=original;return;}
+  const box=$('#quick textarea');
+  if(box){box.focus({preventScroll:true});const list=$('#main');list.scrollTop=list.scrollHeight;}
+}
+function viewAction(a,b){
+  const v=b.dataset.value,d=b.dataset.date,delta=Number(b.dataset.delta);
+  switch(a){
+    case 'device':{
+      S.device=b.dataset.device;
+      setFrame();
+      try{
+        const u=new URL(location.href);if(S.device==='mac')u.searchParams.delete('device');else u.searchParams.set('device',S.device);history.replaceState(null,'',u.href);
+      }catch{/* Standalone file previews can lack history access. */}
+      break;
+    }
+    case 'dismiss':
+      if(!b.classList.contains('secondary')&&!confirmLeave())return true;
+      hide();break;
+    case 'nav':go(b.dataset.nav);break;
+    case 'draft-day':goDate(d);break;
+    case 'project':go('projects',b.dataset.id);break;
+    case 'select-day':goDate(d);break;
+    case 'week':goDate(D.add(S.date,delta*7));break;
+    case 'now':goDate(D.today());break;
+    case 'month':{const next=D.month(S.month,delta);if(allowedDate(next)){S.month=next;render();}else toast('已到日期边界。');break;}
+    case 'cal-select':if(setDate(d))render();break;
+    case 'cal-month':if(setDate(D.month(S.month,delta)))render();break;
+    case 'cal-now':setDate(D.today());render();break;
+    case 'day-result':case 'week-result':goDate(b.dataset.id<'1901-01-01'?'1901-01-01':b.dataset.id);H.review(a==='day-result'?'day':'week');break;
+    case 'more-rows':S.visibleGroups[b.dataset.group]=(S.visibleGroups[b.dataset.group]||60)+60;render();break;
+    case 'filter':S.filter=v;render();break;
+    case 'follow-filter':S.followFilter=v;render();break;
+    case 'ref-filter':S.refFilter=v;render();break;
+    case 'undo':undo();break;
+    case 'toast-close':clearToast();break;
+    default:return false;
+  }
+  return true;
+}
+function warn(err){
+  const msg=err instanceof Error?err.message:'未能完成此操作。';
+  if($('.error',overlay))formError(msg);else toast(msg);
+}
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('[data-act]');
+  if(!b||b.disabled)return;
+  const a=b.dataset.act;
+  if((S.locked&&a!=='device')||lockedBusy||formBusy)return;
+  if(recovering){
+    if(a==='exit-recovery'){
+      if(confirm('重新载入将清除此页的临时草稿和旧副本。已保存需要保留的内容吗？')){
+        PhiVault.lock();recovering=false;S.write='saved';S.locked=true;location.reload();
+      }
+      return;
+    }
+    if(!['toast-close','lock','export-full','dismiss'].includes(a))return;
+  }
+  if(S.overlay&&b.closest('#message')&&a!=='toast-close')return;
+  if(b.classList.contains('veil')&&ev.target!==b)return;
+  if(demoActive()&&['new-task','new-project','undo','search'].includes(a)){toast('示例趋势只读，请先返回本机记录。');return;}
+  if(demoActive()&&['settings','status','tour'].includes(a)){H.leaveExample();render();}
+  if(['original-day','duplicate','delete-task','delete-project','delete-ref'].includes(a)&&!confirmLeave())return;
+  try{
+    if(viewAction(a,b))return;
+    if(H.periodAction?.(a,b))return;
+    if(H.cloudAction(a,b))return;
+    if(H.taskAction(a,b))return;
+    await H.manageAction(a,b);
+  }catch(err){warn(err)}
+});
+document.addEventListener('submit',async ev=>{
+  ev.preventDefault();const form=ev.target;
+  if(form.id==='pair-form'||form.dataset.busy||lockedBusy||formBusy)return;
+  const protectOperation=['password-form','renew-form'].includes(form.id);
+  if(protectOperation){formBusy=true;form.inert=true;overlay.setAttribute('aria-busy','true');}
+  const send=$('[type=submit]',form);
+  form.dataset.busy='1';
+  if(send)send.disabled=true;
+  try{
+    switch(form.id){
+      case 'unlock':await unlock(form);break;
+      case 'renew-form':await renew(form);break;
+      case 'conflict-form':H.submitConflict(form);break;
+      case 'quick':doQuick();break;
+      case 'period-pick-form':H.submitPeriod(form);break;
+      case 'effort-form':H.submitEffort(form);break;
+      case 'task-form':H.taskSubmit(form);break;
+      case 'review-form':H.submitReview(form);break;
+      case 'project-form':
+      case 'ref-form':H.submitResource(form);break;
+      default:await H.manageSubmit(form);
+    }
+  }catch(err){if(err.code==='STALE')handleSaveError(err);if(form.isConnected)warn(err)}
+  finally{if(send)send.disabled=false;delete form.dataset.busy;if(protectOperation){formBusy=false;form.inert=false;overlay.removeAttribute('aria-busy');maybeLock()}}
+});
+document.addEventListener('input',ev=>{
+  const el=ev.target;
+  if(el.form?.matches('#task-form,#effort-form'))H.taskAction('effort-input',el);
+  if(el.form?.matches('#task-form,#effort-form,#project-form,#ref-form,#review-form,#rules-form,#template-form,#legend-form'))el.form.dataset.changed='1';
+  if(el.id==='search-input'){S.searchLimit=S.otherLimit=100;$('.sheet-body',overlay).scrollTop=0;$('#matches').innerHTML=H.searchResults(el.value);return;}
+  if(el.matches('#quick textarea')){S.draft=el.value;autoFit(el);if(!el.value&&!composing)H.checkLocal();}
+  if(el.matches('[data-autosize]')){
+    autoFit(el);
+    if($('#split'))$('#split').hidden=!el.value.includes('\n');
+  }
+  if(el.form?.id==='task-form'&&el.form.dataset.series==='on'&&['title','split','date','through'].includes(el.name))H.refreshSeries(el.form);
+  if(el.closest('#rules-form')&&el.name!=='from')H.previewRules(el.form);
+});
+document.addEventListener('change',ev=>{
+  const el=ev.target,form=el.form;
+  if(el.id==='stats-project'){H.chooseStatsProject(el.value);return;}
+  if(el.id==='stats-day'){S.statsDay=el.value;S.statsLimit=24;render();return;}
+  if(!form)return;
+  if(form.id==='task-form'||form.id==='effort-form')H.taskAction('effort-input',el);
+  if(form.id==='task-form'){
+    if(form.dataset.series==='on'&&el.name.startsWith('weekday'))H.refreshSeries(form);
+    if(el.name==='follow')$('#follow-block').hidden=!el.checked;
+    if(el.name==='color')$('#meaning').textContent=S.data.settings.legend?.[el.value]||'';
+    if(['start','end'].includes(el.name))$('#clear-time').hidden=!(form.elements.start.value||form.elements.end.value);
+    if(el.name==='date'&&D.isDate(el.value))$('.sheet-header span',overlay).textContent=dayText(el.value,true)+' · 星期'+wd(el.value);
+  }
+  if(form.id==='password-form'&&el.name==='remove'){
+    ['pass','confirm'].forEach(n=>{form.elements[n].disabled=el.checked;form.elements[n].closest('label').hidden=el.checked});
+    $('button[type=submit]',form).textContent=el.checked?'移除口令':'保存口令';
+  }
+  if(form.id==='rules-form'&&el.name==='from'&&allowedDate(el.value)&&el.checkValidity()){
+    const origin=JSON.parse(form.dataset.base).from;
+    if(el.value===origin)return;
+    if(H.ruleDraftChanged(form)&&!confirm('切换日期将放弃尚未应用的设置。是否继续？')){el.value=origin;H.previewRules(form);return;}
+    H.rulesForm(form.dataset.scope,el.value);
+  }
+});
+let composing=false,compositionEnd=-1000;
+document.addEventListener('compositionstart',()=>{composing=true});
+document.addEventListener('compositionend',()=>{composing=false;compositionEnd=performance.now()});
+document.addEventListener('keydown',ev=>{
+  if(recovering&&ev.key!=='Escape')return;
+  if(S.locked||composing||ev.isComposing||ev.keyCode===229||lockedBusy||formBusy)return;
+  const key=ev.key,command=ev.metaKey||ev.ctrlKey;
+  const isInput=ev.target.matches('input,select,textarea,[contenteditable=true]');
+  if(key==='Escape'&&S.overlay){ev.preventDefault();if(confirmLeave())hide();return;}
+  if(S.overlay&&key==='Tab'){
+    const focusables=$$('button:not(:disabled),input:not(:disabled),textarea,select,a[href],summary',overlay).filter(n=>n.getClientRects().length&&!n.closest('[hidden]')&&n.tabIndex>=0);
+    if(!focusables.length)return;
+    const first=focusables[0],last=focusables.at(-1);
+    if(ev.shiftKey&&(document.activeElement===first||!focusables.includes(document.activeElement))){ev.preventDefault();last.focus();}
+    else if(!ev.shiftKey&&(document.activeElement===last||!focusables.includes(document.activeElement))){ev.preventDefault();first.focus();}
+    return;
+  }
+  if(ev.target.matches('#quick textarea')&&key==='Enter'&&!ev.shiftKey){
+    ev.preventDefault();if(performance.now()-compositionEnd>90)ev.target.form.requestSubmit();return;
+  }
+  if(S.overlay&&command&&key==='Enter'&&ev.target.form){ev.preventDefault();ev.target.form.requestSubmit();return;}
+  if(demoActive()&&!S.overlay&&((command&&['z','k'].includes(key.toLowerCase()))||!isInput&&['n','/'].includes(key.toLowerCase()))){
+    ev.preventDefault();toast('示例趋势只读，请先返回本机记录。');return;
+  }
+  if(!S.overlay&&command&&key.toLowerCase()==='k'){ev.preventDefault();H.search();return}
+  if(isInput||S.overlay||ev.altKey)return;
+  if(command&&key.toLowerCase()==='z'&&!ev.shiftKey){ev.preventDefault();undo();return;}
+  if(command)return;
+  if(key==='/'&&!ev.shiftKey){ev.preventDefault();H.search();}
+  if(key.toLowerCase()==='w'){ev.preventDefault();go('week');return}
+  if(key.toLowerCase()==='g'){ev.preventDefault();go('stats');return}
+  if(key.toLowerCase()==='n'){ev.preventDefault();H.taskForm();}
+  if(key.toLowerCase()==='t'){ev.preventDefault();goDate(D.today());}
+  if(['ArrowLeft','ArrowRight'].includes(key)&&S.view==='today'&&!ev.target.closest('button')){
+    ev.preventDefault();goDate(D.add(S.date,key==='ArrowLeft'?-1:1));
+  }
+});
+let hiddenTimeout;
+function conceal(){
+  if(!hidingSince)hidingSince=Date.now();
+  if(S.locked&&!lockedBusy&&$('#unlock [name=pass]'))$('#unlock [name=pass]').value='';
+  lastHidden++;
+  if(S.protected||formBusy||lockedBusy)mask();
+  clearTimeout(hiddenTimeout);
+  hiddenTimeout=setTimeout(()=>{
+    if(document.hidden&&S.protected&&!S.locked)void lock();
+  },60000);
+}
+function reveal(){
+  if(document.hidden)return;
+  clearTimeout(hiddenTimeout);
+  if((S.protected||formBusy||lockedBusy)&&hidingSince&&Date.now()-hidingSince>=60000)needsLock=true;
+  hidingSince=0;
+  maybeLock();
+  refreshDay();
+}
+let lastDay=D.today(),dayTimer;
+function refreshDay(){
+  const day=D.today();
+  if(document.hidden||S.locked||recovering||lockedBusy||formBusy||needsLock||S.overlay||composing||lastDay===day)return;
+  const follow=S.date===lastDay&&!S.draft&&S.view==='today';
+  lastDay=day;
+  if(follow)goDate(day);else if(S.data)render();
+}
+function planMidnight(){
+  const now=new Date(),next=new Date(now);next.setHours(24,0,0,70);
+  clearTimeout(dayTimer);
+  dayTimer=setTimeout(()=>{refreshDay();planMidnight();},next-now);
+}
+planMidnight();
+window.addEventListener('focus',refreshDay);
+H.refreshDay=refreshDay;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)conceal();else reveal()});
+window.addEventListener('pagehide',event=>{if(event.persisted)conceal()});
+window.addEventListener('pageshow',event=>{if(event.persisted)reveal()});
+window.addEventListener('beforeunload',e=>{
+  if(!S.memory&&(parked||recovering||formBusy||lockedBusy||$('#overlay form[data-changed="1"]')||(!S.locked&&(S.write!=='saved'||!!S.draft||Object.keys(drafts).length)))){e.preventDefault();e.returnValue='';}
+});
+window.addEventListener('resize',()=>{if(S.draft)autoFit($('#quick textarea'))});
+function adjustWindow(){
+  const v=window.visualViewport;
+  const keyboard=v&&innerHeight-v.height>120&&v.scale<=1.05;
+  document.body.classList.toggle('keyboard',!!keyboard);
+  if(v&&keyboard){
+    document.documentElement.style.setProperty('--app-height',v.height+'px');
+    document.documentElement.style.setProperty('--app-top',v.offsetTop+'px');
+  }else{
+    document.documentElement.style.removeProperty('--app-height');
+    document.documentElement.style.removeProperty('--app-top');
+  }
+}
+window.visualViewport?.addEventListener('resize',adjustWindow);
+window.visualViewport?.addEventListener('scroll',adjustWindow);
+async function start(){
+  setFrame();
+  if(typeof PhiOffline!=='undefined')PhiOffline.start(state=>{S.cache=state;updateStoreUI()});
+  try{
+    const stored=allowedStorage?await PhiVault.inspect():{available:false};
+    S.memory=!stored.available;S.protected=!!stored.protected;
+    if(stored.protected)return displayLock();
+    const data=stored.available?await PhiVault.open():null;
+    if(!data)return welcomeScreen();
+    S.data=PhiSchema.validate(data);S.locked=false;S.phase++;
+    initialSection();watchChanges();startCloud();
+  }catch(err){
+    PhiVault.lock();
+    displayLock(err.code==='MISSING_KEY'?'找不到本机解密密钥。现有记录已保留，未覆盖。':'本地数据未通过检查，已停止自动写入。',true);
+  }
+}
+start();
+})();

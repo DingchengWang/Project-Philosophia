@@ -1,0 +1,25 @@
+/* Keep cloud status visible on the phone even when the toolbar compacts. */
+#cloud-line{display:flex;align-items:center;gap:8px;min-height:32px;padding-block:1px;justify-content:space-between;flex:none}
+#cloud-line.is-ok{background:#eef5f0;color:#356153}
+#cloud-line>span{font-size:.76rem}
+#cloud-line .line-control{font-size:.755rem;min-height:31px;padding-inline:7px;border-radius:8px;flex:none;font-weight:600;gap:5px}
+#sync-summary{margin-bottom:12px}
+#sync-summary .sync-ref{font-variant-numeric:tabular-nums;display:block;margin-top:8px;color:#496c5f}
+.sync-facts{display:grid;gap:15px;padding:13px 6px 20px;border-bottom:1px solid var(--line)}
+.sync-facts>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#51685f;font-size:.83rem}
+.sync-facts>div>strong{margin-left:auto;color:var(--pine);font-weight:540}
+.sync-facts+.notice{margin-top:12px}
+#conflict-form fieldset{margin-top:18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+#conflict-form legend{font-size:.93rem;font-weight:600;color:var(--deep);width:100%;overflow-wrap:anywhere}
+#conflict-form legend small{display:block;font-weight:450;margin-top:4px;color:var(--muted)}
+.cloud-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0 5px}
+.cloud-choices label{display:flex;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--edge);cursor:pointer;font-size:.86rem}
+.cloud-choices label:has(:checked){border-color:var(--pine);background:var(--tint)}
+.cloud-choices label b{display:block;font-size:.78rem;color:var(--pine);margin-bottom:6px}
+.cloud-choices input[type=radio]{width:16px;height:16px;flex:none;margin:2px 0;accent-color:var(--pine);appearance:auto}
+.cloud-choices label>span{min-width:0;white-space:pre-wrap}
+#conflict-form details{color:#486354;font-size:.8rem}
+#conflict-form details summary{cursor:pointer;padding-block:9px}
+#conflict-form details p{white-space:pre-wrap;padding:10px;background:var(--soft)}
+@container device (min-width:1120px){.workspace #cloud-line.is-ok{background:white;color:#567269;border-bottom:1px solid var(--line);min-height:29px}.workspace #cloud-line.is-ok .line-control{display:none}}
+@container device (max-width:460px){.cloud-choices{grid-template-columns:minmax(0,1fr)}#cloud-line{gap:3px;padding-inline:12px}#cloud-line>span{font-size:.7rem}#cloud-line .line-control{font-size:.73rem;min-height:34px}}

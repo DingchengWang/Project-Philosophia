@@ -1,0 +1,27 @@
+/* The same day rows appear in task details and the compact time editor. */
+.effort-editor{container:effort / inline-size}
+.effort-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--pine);font-size:.9rem;font-weight:590}
+.effort-head [data-effort-total]{margin-left:auto;color:#48695b;font-size:.81rem;font-weight:500;font-variant-numeric:tabular-nums}
+details.effort-editor{margin:0 0 14px;border:1px solid var(--edge);border-radius:12px;padding-inline:12px}
+details.effort-editor summary{cursor:pointer;list-style:none;min-height:46px;padding-block:9px}
+details.effort-editor summary::-webkit-details-marker{display:none}
+details.effort-editor summary:focus-visible{outline:2px solid #78ab98;outline-offset:2px;border-radius:5px}
+details.effort-editor[open] summary>.ic:last-child{transform:rotate(180deg)}
+.effort-editor .help,#completion-block .help,#split .help{margin:6px 0 0;font-size:.81rem;line-height:1.6}
+details.effort-editor .help{margin-top:0}
+#split:not(:has([name=split]:checked)) .help{display:none}
+[data-effort-row]{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) 36px;gap:9px 8px;align-items:end;padding-block:14px;border-bottom:1px solid var(--line)}
+[data-effort-row] .field input{padding-inline:8px;font-variant-numeric:tabular-nums}
+[data-effort-row] .ib{width:36px;height:43px}
+[data-effort-row] .ib:hover{color:var(--red);background:#fff4f2}
+.effort-error{grid-column:1/-1;color:var(--red);font-size:.82rem}
+[data-effort-row] [aria-invalid=true]{border-color:var(--red)}
+.effort-picks{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.effort-picks .tag-button{font-variant-numeric:tabular-nums;padding-inline:3px;min-height:36px}
+.effort-picks [aria-pressed=true]{color:white;background:var(--pine)}
+.effort-editor [data-act=effort-add]{margin:5px 0}
+@container effort (max-width:17.5rem){
+  [data-effort-row]{grid-template-columns:minmax(0,1fr) 36px}
+  [data-effort-row] .field:first-child{grid-column:1/-1}
+  .effort-picks{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
