@@ -60,7 +60,7 @@ function releaseDevice(){
   const cloud=PhiVault.cloud();
   if(!synchronizer||synchronizer.busy||S.cloud.code!=='synced'||!cloud||cloud.intent||cloud.observed||cloud.review||
      S.write!=='saved'||S.draft||Object.keys(drafts).length||!PhiCloud.equal(S.data,cloud.base))
-    throw new Error('这台设备还有待传修改或草稿。请先提交并等待同步。');
+    throw new Error('请先提交草稿，确认设备联网且显示「已同步」后再解除配对。');
   stopCloud();lockedBusy=true;
   return PhiVault.detach().then(()=>{
     watcher?.notify();watcher?.stop();watcher=null;
@@ -720,6 +720,9 @@ function adjustWindow(){
 window.visualViewport?.addEventListener('resize',adjustWindow);
 window.visualViewport?.addEventListener('scroll',adjustWindow);
 async function start(){
+  if(!isSecureContext||window.top!==window||new URL('./',location.href).href!==PhiCloud.site){
+    app.textContent='请使用独立的 HTTPS 测试入口打开日程。';return;
+  }
   setFrame();
   if(typeof PhiOffline!=='undefined')PhiOffline.start(state=>{S.cache=state;updateStoreUI()});
   try{

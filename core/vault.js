@@ -315,7 +315,10 @@
       requireThat(fields(meta.observed).length === 2 && revision(meta.observed) && meta.observed.rev >= meta.rev);
     }
     if (Object.hasOwn(meta, 'review')) {
-      requireThat(fields(meta.review).length === 2 && hash(meta.review.sha));
+      const reviewed=fields(meta.review),paths=meta.review.paths;
+      requireThat(hash(meta.review.sha)&&((reviewed.length===2&&paths===undefined)||
+        (reviewed.length===3&&Array.isArray(paths)&&paths.length>0&&paths.every(path=>
+          Array.isArray(path)&&path.length>0&&path.length<=128&&path.every(k=>typeof k==='string')))));
       validateSchedule(meta.review.state, meta.access.secret);
     }
     if (Object.hasOwn(meta, 'nextAt')) requireThat(timestamp(meta.nextAt));

@@ -125,10 +125,16 @@
       const ownReceipt=cloud.intent&&head.receipts?.[cloud.writer]===cloud.intent.id;
       // Saving an observed high-water mark is necessary even if a draft or a
       // decision prevents applying that version to the currently visible editor.
-      async function remember(dispute){
-        if(cloud.observed?.sha===head.sha&&(!dispute||cloud.review))return;
+      let disputed=cloud.review?.paths||[];
+      async function remember(rows){
         const updated={...cloud,observed:{rev:head.rev,sha:head.sha}};
-        if(dispute&&!cloud.review)updated.review={sha:head.sha,state:head.state};
+        if(rows){
+          const paths=new Map(disputed.map(path=>[JSON.stringify(path),path]));
+          rows.forEach(row=>paths.set(row.id,row.path));
+          updated.review={sha:head.sha,state:head.state,paths:[...paths.values()]};
+        }
+        if(cloud.observed?.sha===head.sha&&(!rows||
+            cloud.review?.sha===head.sha&&equal(cloud.review.paths,updated.review.paths)))return;
         await commit(getData(),updated,false);cloud=updated;
       }
       if(head.sha!==cloud.sha){
@@ -136,23 +142,21 @@
         let merged=local;
         // If another device edited our acknowledged revision, its edits must be
         // compared against what we actually sent, including a later local undo.
-        let ancestor=ownReceipt?cloud.intent.snapshot:cloud.base;
+        const ancestor=ownReceipt?cloud.intent.snapshot:cloud.base;
         if(!equal(local,head.state)){
-          let proposed=local;
           const reviewed=choice||outstanding;
           const answers=reviewed&&reviewed.sha===head.sha&&equal(reviewed.local,local)?reviewed.answers:{};
           let result;
           try{
-            if(cloud.review&&cloud.review.sha!==head.sha){
-              // Preserve the previous contested version as an ancestor. A
-              // remote revert is an edit too; it must not revive a rejected delete.
-              proposed=PhiCloudMerge.merge(ancestor,local,cloud.review.state).data;
-              ancestor=cloud.review.state;
+            // A previous explicit conflict cannot silently turn into a permitted
+            // deletion just because a third writer touched an unrelated field.
+            if(cloud.review&&!cloud.review.paths){
+              disputed=PhiCloudMerge.merge(ancestor,local,cloud.review.state).conflicts.map(c=>c.path);
             }
-            result=PhiCloudMerge.merge(ancestor,proposed,head.state,answers);
+            result=PhiCloudMerge.merge(ancestor,local,head.state,answers,disputed);
           }catch{check(false,'candidate')}
           if(result.conflicts.length){
-            await remember(true);
+            await remember(result.conflicts);
             if(!canContinue()||!equal(local,getData()))return busy();
             return conflict(result,head,local,answers);
           }

@@ -73,13 +73,29 @@
     return ids;
   }
 
-  function merge(base, local, remote, choices = {}) {
+  function merge(base, local, remote, choices = {}, disputedPaths = []) {
     const {validate} = globalThis.PhiSchema;
     for (const state of [base, local, remote]) validate(state);
     const conflicts = [];
+    // A newer head can revert a disputed value to the ancestor. Re-read each
+    // disputed path instead of treating that reversion as an untouched side.
+    // Only the exact value needs consent, not its unaffected siblings.
+    const disputed = new Set(), branches = new Set();
+    for (const path of disputedPaths) {
+      if (!Array.isArray(path) || !path.length || !path.every(k => typeof k === 'string')) {
+        throw new Error('待核对的字段路径无效。');
+      }
+      disputed.add(JSON.stringify(path));
+      for (let i = 1; i <= path.length; i++) branches.add(JSON.stringify(path.slice(0, i)));
+    }
+    const forced = path => disputed.size > 0 && disputed.has(JSON.stringify(path));
+    const tracked = path => branches.size > 0 && branches.has(JSON.stringify(path));
+    function compare(path, b, l, r) {
+      return tracked(path) && !equal(l, r) ? divergent : simple(b, l, r);
+    }
     // A one-sided change needs no reconstruction. Keep the validated
     // snapshot's exact key order as well as all unknown data.
-    const complete = simple(base, local, remote);
+    const complete = disputed.size ? divergent : simple(base, local, remote);
     if (complete !== divergent) return {data: structuredClone(complete), conflicts};
     function clash(path, b, l, r, description = label(path)) {
       const id = JSON.stringify(path);
@@ -91,14 +107,14 @@
       return l;
     }
     function atomic(path, b, l, r) {
-      const result = simple(b, l, r);
+      const result = compare(path, b, l, r);
       return result === divergent ? clash(path, b, l, r) : result;
     }
 
     // Later rows with the same effective date take precedence. Keep the entire
     // same-date run (including duplicates and extension fields) as one value.
     function series(path, b, l, r) {
-      const result = simple(b, l, r);
+      const result = compare(path, b, l, r);
       if (result !== divergent) return result;
       const buckets = [b, l, r].map(rows => {
         const byDate = {};
@@ -110,9 +126,18 @@
     }
 
     function field(path, b, l, r) {
-      const result = simple(b, l, r);
+      const result = compare(path, b, l, r);
       if (result !== divergent) return result;
       const [section, key, name, sub] = path;
+      if (forced(path)) {
+        // A previously deleted row can return with the same meaning but
+        // explicit form defaults. Preserve the materialized optional keys.
+        const defaults = path.length === 2 && get(rowDefaults, section);
+        if (defaults && record(l) && record(r) && [...keys(l, r)].every(k =>
+          equal(get(l, k), get(r, k)) || (get(b, k) === undefined && Object.hasOwn(defaults, k) &&
+            (get(l, k) ?? defaults[k]) === (get(r, k) ?? defaults[k])))) return {...l, ...r};
+        return clash(path, b, l, r);
+      }
       if (section === 'refs' && name === 'updated' && path.length === 3) return latestUpdate(l, r);
       if (section === 'rules' && path.length === 2) {
         if (['term', 'project', 'phase'].includes(key)) return series(path, b, l, r);
@@ -120,17 +145,24 @@
       }
       const counters = section === 'settings' && key === 'counterNames' && path.length === 2;
       const override = section === 'rules' && key === 'overrides' && sub === 'counts' && path.length === 4;
-      if ((counters || override) && l && r) {
-        const prior = b || (counters ? ['计数 A', '计数 B', '计数 C'] : [null, null, null]);
-        return prior.map((v, i) => {
-          const item = simple(v, l[i], r[i]);
-          return item === divergent ? clash([...path, String(i)], b?.[i], l[i], r[i]) : item;
+      if ((counters || override) && ((l && r) || tracked(path))) {
+        const defaults = counters ? ['计数 A', '计数 B', '计数 C'] : [null, null, null];
+        const values = (b || defaults).map((v, i) => {
+          const p = [...path, String(i)];
+          const item = compare(p, v, (l || defaults)[i], (r || defaults)[i]);
+          return item === divergent ? clash(p, b?.[i], l?.[i], r?.[i]) ?? defaults[i] : item;
         });
+        return (!l || !r) && equal(values, defaults) ? undefined : values;
       }
-      // Clearing the optional log removes each recorded day independently.
-      if (section === 'tasks' && name === 'workLog' && path.length === 3) {
-        const log = object(path, b, l, r);
-        return Object.keys(log).length || (l && r) ? log : undefined;
+      // Clearing an optional map removes its keys independently. A previously
+      // disputed child may still require a decision even if a map disappeared.
+      const log = section === 'tasks' && name === 'workLog' && path.length === 3;
+      const map = (section === 'rules' && key === 'overrides' && path.length <= 3) ||
+        (section === 'settings' && key === 'legend' && path.length === 2);
+      const newMap = b === undefined && ((l === undefined && record(r)) || (r === undefined && record(l)));
+      if (log || ((map || newMap) && tracked(path))) {
+        const values = object(path, b, l, r);
+        return Object.keys(values).length || (l && r) ? values : undefined;
       }
       if ((b === undefined || record(b)) && record(l) && record(r)) return object(path, b, l, r);
       return clash(path, b, l, r);
@@ -150,23 +182,27 @@
         const [before, left, right] = [b, l, r].map(row =>
           Object.fromEntries(group.filter(k => get(row, k) !== undefined).map(k => [k, row[k]])));
         const p = [...path, group[0]];
-        let chosen = simple(before, left, right);
+        let chosen = compare(p, before, left, right);
         if (chosen === divergent && (task || (template && b))) {
           // Editing a sparse legacy row in the full form also writes defaults.
           const value = (row, k) => before[k] === undefined ? row[k] ?? defaults[k] : row[k];
           const equivalent = (a, z) => group.every(k => value(a, k) === value(z, k));
           if (equivalent(left, right)) chosen = {...left, ...right};
-          else if (equivalent(before, left)) chosen = right;
-          else if (equivalent(before, right)) chosen = left;
+          else if (!forced(p) && equivalent(before, left)) chosen = right;
+          else if (!forced(p) && equivalent(before, right)) chosen = left;
         }
         Object.assign(out, chosen === divergent ? clash(p, before, left, right) : chosen);
       }
       for (const k of fields) {
         const [before, left, right] = [b, l, r].map(o => get(o, k));
         const fallback = get(defaults, k);
-        const value = before === undefined && fallback !== undefined && left !== undefined && right !== undefined &&
-          (left === fallback || right === fallback) ? (left === fallback ? right : left)
-          : field([...path, k], before, left, right);
+        const p = [...path, k];
+        let value;
+        if (before === undefined && fallback !== undefined && (left === fallback || right === fallback) &&
+            (left === undefined || right === undefined)) value = fallback;
+        else if (before === undefined && fallback !== undefined && !forced(p) &&
+            (left === fallback || right === fallback)) value = left === fallback ? right : left;
+        else value = field(p, before, left, right);
         if (value !== undefined) out[k] = value;
       }
       return out;
@@ -180,7 +216,7 @@
       const left = new Set(l), right = new Set(r);
       const common = id => left.has(id) && right.has(id);
       const [before, first, second] = [b, l, r].map(ids => ids.filter(common));
-      let spine = simple(before, first, second);
+      let spine = forced([kind]) && !equal(first, second) ? divergent : simple(before, first, second);
       const positions = new Map((spine === divergent ? first : spine).map((id, i) => [id, i]));
       let crossed = false;
       function runs(ids) {
@@ -219,7 +255,10 @@
     const retired = new Set(), restored = new Set();
     for (const id of new Set([...prior.keys(), ...left.keys(), ...right.keys()])) {
       const b = prior.get(id), l = left.get(id), r = right.get(id);
-      const kind = b?.kind || collections.find(k => l?.kind === k || r?.kind === k);
+      // A cross-list creation dispute has a canonical path even if a later
+      // head withdraws one of the two creations.
+      const kind = b?.kind || (disputed.size && collections.find(k => forced([k, id]))) ||
+        collections.find(k => l?.kind === k || r?.kind === k);
       const path = [kind, id];
       const disputedLink = isProject(b) && isProject(l) !== isProject(r) &&
         (isProject(l) ? leftLinks : rightLinks).has(id);
@@ -229,7 +268,7 @@
       } else if (disputedLink) {
         chosen = clash(path, b.row, l?.row, r?.row, '项目及新增关联') ? l || r : undefined;
       } else {
-        const row = b && l && r ? field(path, b.row, l.row, r.row) : atomic(path, b?.row, l?.row, r?.row);
+        const row = l && r && (b || forced(path)) ? field(path, b?.row, l.row, r.row) : atomic(path, b?.row, l?.row, r?.row);
         if (row) chosen = {kind, row};
       }
       if (isProject(l) !== isProject(r)) {
