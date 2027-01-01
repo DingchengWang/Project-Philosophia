@@ -125,7 +125,7 @@
         <p class="files-cache-status" role="status"></p></section>`}
       <input type="search" class="files-search" value="${e(query)}" placeholder="搜索文件名、原文月份或关联记录" aria-label="搜索附件" autocomplete="off">
       <div class="files-summary"></div><div class="files-list"></div>
-      ${S.memory ? '' : '<div class="files-sync"><p>本机没有副本时，打开原件需要联网。</p>' +
+      ${S.memory ? '' : '<div class="files-sync"><p>联网后自动补齐原文附件。其他文件在首次打开或选择离线保存时下载。</p>' +
         button('files-retry', I('sync', 14) + '检查同步', '', 'text-button') + '</div>'}`;
     const view = enter(heading, body, {back: canReturn ? 'files-owner' : ''}, scope);
     paintList(view);
@@ -166,6 +166,7 @@
     const box = $('.files-cache', view.panel);
     if (!box || box.hidden || view.busy || S.memory) return;
     const control = $('button', box), bar = $('progress', box), output = $('.files-cache-status', box);
+    H.manualOriginals?.();
     const controller = view.cache = new AbortController();
     busy(view, true);
     control.disabled = false;
@@ -194,6 +195,11 @@
       });
       if (!active(view)) return;
       const {cached, done, total, failed, error} = result;
+      const sourceIds=new Set(Object.values(S.data.sources||{}).flatMap(s=>s.assets.map(a=>a.file)));
+      if(sourceIds.size){
+        const readyCount=[...sourceIds].filter(id=>view.checked.has(id)?view.checked.get(id):view.stored?.has(id)).length;
+        H.originalStatus?.(readyCount===sourceIds.size?readyCount+' 份可离线查看':'已保存 '+readyCount+' / '+sourceIds.size+' · 可在附件库重试');
+      }
       control.textContent = failed ? '重试' : '重新核验';
       output.classList.toggle('is-error', !!failed);
       output.textContent = failed ? '可离线查看 ' + cached + ' 份，失败 ' + failed + ' 份' +
@@ -202,6 +208,7 @@
     } catch (error) {
       if (!active(view)) return;
       const cancelled = controller.signal.aborted;
+      H.originalStatus?.('可在附件库继续核验');
       output.classList.toggle('is-error', !cancelled);
       control.textContent = cancelled ? '继续保存' : '重试';
       output.textContent = cancelled ? '已取消，本次已核验并保存 ' + ready + ' 份。' : problem(error);
@@ -558,6 +565,13 @@
       paintTargets(view);
     }
   }
-  H.modules.files = Object.freeze({open, home, preview, count, buttons, unlink, action, event, onHide, reset,
+  function markCached(id){
+    const view=current;
+    if(!active(view)||view.id||view.cache)return;
+    view.stored?.add(id);
+    const tag=$('[data-file-location="'+id+'"]',view.panel);
+    if(tag)paintLocation(view,tag);
+  }
+  H.modules.files = Object.freeze({open, home, preview, count, buttons, unlink, action, event, onHide, reset, markCached,
     validate: M.validate});
 })();

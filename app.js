@@ -12,13 +12,96 @@ let serial=0, latest=Promise.resolve(), feedback, lockedBusy=false, hidingSince=
 let drafts={},watcher=null,recovering=false;
 let synchronizer=null, welcome=null, upgrading=false, revisions=null;
 S.cloud={code:'locked',checkedAt:0};
+// Private originals are not part of the public service-worker cache. On a
+// confirmed foreground sync, fetch just the missing files linked to a source.
+// Do not block opening the schedule or capture a credential in a timer.
+let originalTransfer=null, originalKey='', retryOriginalsAt=0;
+function sourceManifest(){
+  const files=new Map();
+  for(const src of Object.values(S.data?.sources||{})){
+    for(const asset of src.assets){
+      const item=S.data.files?.[asset.file];
+      if(item)files.set(item.id,item);
+    }
+  }
+  return files;
+}
+function originalStatus(value){
+  S.originalStatus=value;
+  const status=$('#offline-originals');
+  if(status)status.textContent=value;
+}
+function pauseOriginals(){
+  if(!originalTransfer)return;
+  originalTransfer.abort();originalTransfer=null;
+  originalKey='';retryOriginalsAt=0;
+}
+H.manualOriginals=()=>{
+  pauseOriginals();
+  // A user-triggered verification takes precedence, including cancellation.
+  originalKey=[...sourceManifest().keys()].sort().join(',');
+};
+H.originalStatus=originalStatus;
+async function cacheOriginals(){
+  if(S.memory||S.data?.settings?.sample!==false||!maySync()||!synchronizer||
+     originalTransfer||navigator.onLine===false||Date.now()<retryOriginalsAt)return;
+  const all=sourceManifest();
+  const stamp=[...all.keys()].sort().join(',');
+  if(!all.size){originalKey='';originalStatus('');return}
+  if(stamp===originalKey)return;
+  const controller=originalTransfer=new AbortController();
+  const {signal}=controller,phase=S.phase;
+  const current=()=>originalTransfer===controller&&!S.locked&&S.phase===phase&&!signal.aborted&&
+    !document.hidden&&S.data?.settings?.sample===false;
+  const deadline=setTimeout(()=>controller.abort(),180000);
+  try{
+    const stored=new Set(await PhiFiles.list());
+    if(!current())return;
+    const missing=Object.fromEntries([...all].filter(([id])=>!stored.has(id)));
+    const left=Object.keys(missing).length,total=all.size;
+    let hits=total-left;
+    if(left){
+      originalStatus('保存中 · '+hits+' / '+total);
+      let api;
+      const result=await PhiFiles.cacheAll({files:missing},()=>api??=H.filesTransport(),signal,progress=>{
+        if(!current())return;
+        if(progress.lastOK)H.modules.files?.markCached?.(progress.lastId);
+        originalStatus('保存中 · '+(hits+progress.cached)+' / '+total);
+      });
+      if(!current())return;
+      hits+=result.cached;
+    }
+    if(stamp!==[...sourceManifest().keys()].sort().join(','))return;
+    if(hits===total){
+      originalKey=stamp;
+      originalStatus(total+' 份可离线查看');
+    }else{
+      retryOriginalsAt=Date.now()+120000;
+      originalStatus('已保存 '+hits+' / '+total+' · 可在附件库重试');
+    }
+  }catch{
+    if(current()){
+      retryOriginalsAt=Date.now()+120000;
+      originalStatus('暂未补齐 · 可在附件库重试');
+    }
+  }finally{
+    clearTimeout(deadline);
+    if(originalTransfer===controller){
+      originalTransfer=null;
+      if(signal.aborted){retryOriginalsAt=Date.now()+60000;originalStatus('等待续传')}
+    }
+  }
+}
 function onSync(info){
   S.cloud=info;
   document.documentElement.dataset.cloudState=info.code;
   updateStoreUI();
+  if(info.code==='synced')void cacheOriginals();
+  if(info.code==='offline')pauseOriginals();
 }
 function stopCloud(){
   revisions=null;
+  pauseOriginals();originalKey='';retryOriginalsAt=0;originalStatus('');
   synchronizer?.stop();synchronizer=null;
   S.cloud={code:'locked',checkedAt:0};
   document.documentElement.dataset.cloudState='locked';
@@ -244,7 +327,7 @@ H.restoreTest=async(state,stamp,prepare)=>{
   const active=$('#archive3-apply-form');
   const guard=()=>{
     if(!stamp||!active?.isConnected||S.overlay!=='archive3-preview'||stamp!==restoreStamp()||document.hidden||needsLock)
-      throw new Error(stale);
+      throw Object.assign(new Error(stale),{code:'STALE'});
   };
   guard();
   const data=structuredClone(state);
@@ -264,9 +347,9 @@ H.restoreTest=async(state,stamp,prepare)=>{
     const ctl=new AbortController(),limit=setTimeout(()=>ctl.abort(),30000);
     try{
       const remote=await H.filesTransport().read({signal:ctl.signal});
-      if(!remote||remote.sha!==cfg.sha)throw new Error(stale);
+      if(!remote||remote.sha!==cfg.sha)throw Object.assign(new Error(stale),{code:'STALE'});
       const verified=await PhiCloudBox.open(cfg.access.secret,remote.text);
-      if(!PhiCloud.equal(verified.state,cfg.base)||verified.rev!==cfg.rev)throw new Error(stale);
+      if(!PhiCloud.equal(verified.state,cfg.base)||verified.rev!==cfg.rev)throw Object.assign(new Error(stale),{code:'STALE'});
       await PhiVault.assertCurrent();
     }finally{clearTimeout(limit)}
     guard();
@@ -934,6 +1017,7 @@ document.addEventListener('keydown',ev=>{
 });
 let hiddenTimeout;
 function conceal(){
+  pauseOriginals();
   if(!hidingSince)hidingSince=Date.now();
   if(S.locked&&!lockedBusy&&$('#unlock [name=pass]'))$('#unlock [name=pass]').value='';
   lastHidden++;

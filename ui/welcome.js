@@ -137,7 +137,7 @@
           </figure>
         </div>
         <section class="welcome-setup" aria-labelledby="pair-heading">
-          <div class="welcome-title"><h1 id="pair-heading">配对此设备</h1><span>个人日程 · v1.0.0</span></div>
+          <div class="welcome-title"><h1 id="pair-heading">配对此设备</h1><span>个人日程 · v1.0.1</span></div>
           <p class="welcome-intro"></p>
           <details>
             <summary>首次使用与获取配对码${PhiIcon('down',16)}</summary>

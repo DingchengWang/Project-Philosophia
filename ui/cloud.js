@@ -74,6 +74,7 @@
         <div>${I('lock',16)}<span>私有仓库</span><strong>GitHub · 密文</strong></div>
         <div>${I('shield',16)}<span>本机保护</span><strong>${S.protected?'密码解锁':'信任此设备'}</strong></div>
         <div>${I('mac',16)}<span>离线使用</span><strong>${cache}</strong></div>
+        ${Object.values(S.data.sources||{}).some(src=>src.assets?.length)?'<div>'+I('clip',16)+'<span>原文附件</span><strong id="offline-originals">'+e(S.originalStatus||'同步后自动补齐')+'</strong></div>':''}
        </section>
        ${H.draftDays?.().length?`<div class="notice">未提交的草稿仅保留在此窗口。${H.draftDays().map(dt=>button('draft-day',e(dt),'','secondary small',H.key('date',dt))).join('')}</div>`:''}
        ${line('cloud-now','sync','检查更新','平时会自动同步。此操作可提前检查。')}

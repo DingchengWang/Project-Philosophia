@@ -19,7 +19,7 @@
       <div class="rail-foot">
       ${button('reflection-open',I('star',18)+'记录回顾','按月、学期或年回顾','tool toolbox-sidebar')}
       ${button('status',I('sync',18)+(S.memory?'如何配对':'同步与设备'),'','tool')}${button('settings',I('settings',18)+'设置与备份','','tool')}
-      ${button('tour','<i></i>'+(S.memory?'内存示例':'使用说明')+' <span>v1.0.0 '+I('info',13)+'</span>','使用说明','version')}</div>
+      ${button('tour','<i></i>'+(S.memory?'内存示例':'使用说明')+' <span>v1.0.1 '+I('info',13)+'</span>','使用说明','version')}</div>
     </aside>`;
   }
   function toolbar(){
