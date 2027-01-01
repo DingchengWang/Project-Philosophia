@@ -41,6 +41,10 @@
 .plans-row.is-late .plans-main small{color:#a1372c;font-weight:550}
 .plans-actions{justify-content:flex-end;margin-left:auto;gap:5px}
 .plans-actions .text-button{padding-inline:7px;border-radius:8px}
+.plans-ref>.plans-link{flex-basis:min(100%,16rem)}
+.plans-ref .plans-main b{max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.plans-ref>.plans-actions,.plans-ref .plans-actions button{max-width:100%}
+.plans-ref .plans-actions button,.plans-ref+.more-rows{min-height:44px}
 .plans-toggle{flex:none;width:40px;min-height:40px;position:relative;border-radius:9px;color:white}
 .plans-toggle::before{content:"";width:18px;height:18px;border:1.5px solid #849a8e;border-radius:6px}
 .plans-toggle:is([aria-pressed=true],[aria-checked=true])::before{background:var(--pine);border-color:var(--pine)}

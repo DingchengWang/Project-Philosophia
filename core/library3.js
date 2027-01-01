@@ -11,7 +11,7 @@
     (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
   function check(ok) {
-    if (!ok) throw new Error('资料的标签、关联、归档状态或清单格式无效。');
+    if (!ok) throw new Error('资料的标签、关联、归档状态、预览设置或清单格式无效。');
   }
 
   function validate(state) {
@@ -21,6 +21,7 @@
       if (Object.hasOwn(r, 'tags')) check(Array.isArray(r.tags) && r.tags.every(text));
       if (Object.hasOwn(r, 'tasks')) check(Array.isArray(r.tasks) && r.tasks.every(id));
       if (Object.hasOwn(r, 'archived')) check(typeof r.archived === 'boolean');
+      if (Object.hasOwn(r, 'hidePreview')) check(typeof r.hidePreview === 'boolean');
       if (!Object.hasOwn(r, 'checklist')) continue;
       check(record(r.checklist));
       for (const [key, row] of Object.entries(r.checklist)) {
@@ -63,6 +64,35 @@
     return [...result.values()];
   }
 
+  // A reference may recur in several months or at distinct places in one
+  // month. Keep the stored primary range and import order untouched.
+  function origins(r) {
+    const ranges = new Map();
+    for (const origin of [r.origin, ...(r.origins || [])]) {
+      if (!origin) continue;
+      const {month, line, end} = origin;
+      ranges.set(month + ':' + line + ':' + end, {month, line, end});
+    }
+    return [...ranges.values()].sort((a, b) =>
+      a.month.localeCompare(b.month) || a.line - b.line || a.end - b.end);
+  }
+
+  // Editing a reference changes updated, never the months it came from.
+  function months(r) {
+    if (!r.origins) return r.origin ? [r.origin.month] : [];
+    return [...new Set(origins(r).map(origin => origin.month))];
+  }
+
+  // Open a recurring reference at the selected month, keeping the other
+  // locations available without changing the stored primary location.
+  function preferSource(row, month) {
+    if (!month || row.origin?.month === month) return row;
+    const origin = row.origins?.find(place => place.month === month);
+    if (!origin) return row;
+    const others = [row.origin, ...row.origins].filter(place => place && place !== origin);
+    return {...row, origin, origins: others};
+  }
+
   // Slice between heading lines so indentation, code blocks and line endings survive.
   function sections(body = '') {
     const result = [];
@@ -95,6 +125,7 @@
     }
     return r => {
       const fields = [r.title, r.category, r.body, ...(r.tags || [])];
+      for (const month of months(r)) fields.push(month, data.sources?.[month]?.title);
       if (r.project) {
         projects ??= new Map((data.projects || []).map(p => [p.id, p.name]));
         fields.push(projects.get(r.project));
@@ -113,11 +144,12 @@
     return matcher(query, data)(r);
   }
 
-  function list(data, {category = null, archived = false, query, tag, project, pinned, unfinished, sort} = {}) {
+  function list(data, {category = null, archived = false, query, tag, project, month, pinned, unfinished, sort} = {}) {
     const hit = matcher(query, data), key = fold(tag).trim();
     const rows = (data.refs || []).filter(r =>
       !!r.archived === archived && (category === null || (r.category || '') === category) &&
       (!project || r.project === project) && (!pinned || r.starred) &&
+      (!month || months(r).includes(month)) &&
       (!key || r.tags?.some(t => fold(t.trim()) === key)) &&
       (!unfinished || Object.values(r.checklist || {}).some(row => !row.done)) && hit(r));
 
@@ -133,5 +165,5 @@
       (sort === 'title' ? titles.compare(a.title || '', b.title || '') : times.get(b) - times.get(a)));
   }
 
-  globalThis.PhiLibrary3 = Object.freeze({validate, updated, items, counts, tags, sections, match, matcher, list});
+  globalThis.PhiLibrary3 = Object.freeze({validate, updated, items, counts, tags, origins, months, preferSource, sections, match, matcher, list});
 })();

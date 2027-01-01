@@ -12,14 +12,15 @@
     let start=date,end=date,key=date,label=date,prev='',next='';
     if(kind==='term'){
       const rows=state.rules?.term||[],row=D.activeRule(rows,date);
-      if(!row)return null;
+      if(!row||row.boundary&&!row.label)return null;
       const starts=[...new Set(rows.map(r=>r.from))].sort();
       start=row.from;
       const i=starts.indexOf(start);
-      prev=starts[i-1]||'';
-      next=starts[i+1]||'';
+      const terms=starts.filter(s=>{const r=D.activeRule(rows,s);return !r?.boundary||r.label});
+      prev=terms.filter(s=>s<start).at(-1)||'';
+      next=terms.find(s=>s>start)||'';
       const today=D.today();
-      end=next?D.add(next,-1):clip(today>date?today:date);
+      end=starts[i+1]?D.add(starts[i+1],-1):clip(today>date?today:date);
       key='term-'+start;
       label=row.label.trim()||'学期 '+start;
     }else{

@@ -90,15 +90,18 @@ const choices=(name,options,value)=>`<div class="choices">${options.map(([k,titl
     counts.innerHTML=`<small>已选 ${chosen.length} / ${all.length} 天</small><div class="series-grid">${all.map(d=>button('series-skip',shortDate(d),`${dayText(d,true)} · 星期${wd(d)}`,chosen.includes(d)?'on':'off',key('date',d)+` aria-pressed="${chosen.includes(d)}"`)).join('')}</div>`;
   }
 
-// An inferred date is shown separately. Editing another field must not confirm it.
+// Editing another field must neither confirm an estimate nor invent a missing date.
 function completionFields(t){
   const {date,source}=PhiWork.completion(t);
-  const inferred=source==='timestamp'||source==='planned';
-  const hint=source==='timestamp'?`旧记录的勾选时间为 ${dayText(date,true)}。`:'旧记录未记完成日，暂按计划日估算。';
+  const hint={
+    unknown:'原文未注明完成日。可补填实际日期，留空表示日期未知。',
+    timestamp:`旧记录的勾选时间为 ${dayText(date,true)}。可补填实际日期，留空沿用原记录。`,
+    planned:'旧记录未记完成日，暂按计划日估算。可补填实际日期，留空沿用原记录。'
+  }[source]||'';
   const value=source==='explicit'?date:'';
   return `<div id="completion-block" class="field-block" ${t.done?'':'hidden'}>
-    ${input('实际完成日','completedOn',value,'date',`min="1901-01-01" max="${value>D.today()?value:D.today()}" ${t.done?'':'disabled'} ${inferred?'':'required'}`)}
-    <p class="help" data-effort-legacy ${inferred?'':'hidden'}>${e(hint)}可补填实际日期，留空沿用原记录。</p></div>`;
+    ${input('实际完成日','completedOn',value,'date',`min="1901-01-01" max="${value>D.today()?value:D.today()}" ${t.done?'':'disabled'} ${hint?'':'required'}`)}
+    <p class="help" data-effort-legacy ${hint?'':'hidden'}>${e(hint)}</p></div>`;
 }
 function setCompleted(t,done){
   t.done=done;
@@ -235,6 +238,10 @@ function effortAction(a,b){
   refreshEffort(form);
 }
 
+function originTools(row){
+  const link=H.modules.origin4?.link(row);
+  return link?`<div class="p3-item-tools">${link}</div>`:'';
+}
 function taskForm(id='',initial={}){
   const t=id?find('tasks',id):{date:S.date,project:S.project,title:'',...initial};
   if(!t)return;
@@ -243,6 +250,7 @@ function taskForm(id='',initial={}){
   const opts=[['','不关联项目'],...S.data.projects.map(p=>[p.id,p.name])];
   if(t.project&&!proj(t.project))opts.push([t.project,'已移除的项目']);
   const main=`${area('事项名称','title',t.title,'required maxlength="4096" data-autosize placeholder="写下想要完成的事"',1)}
+    ${id?originTools(t):''}
     ${!id?`<div id="split" class="split" ${t.title?.includes('\n')?'':'hidden'}>${check('按非空行拆分，每行创建一条','split',false)}<p class="help">拆分后只有首条沿用完成、跟进、执行方式、截止设置和本人用时。</p></div>`:''}
     ${template}
     ${select('所属项目','project',opts,t.project)}
@@ -298,9 +306,10 @@ function autoFit(textarea) {
   sheet('task-menu',t.title,
    `<div class="quick-flags"><div><span>优先色</span>${colorButtons}</div><div><span>紧急</span><div class="seg urgent-pick">${urgent}</div></div><div><span>执行</span><div class="seg method-pick">${method}</div></div></div>
     ${plus?`<div class="follow-quick">${plus}</div>`:''}
-    <div class="actions-list">${H.modules.files.buttons('tasks',id)}${commands.map(([a,ic,title])=>button(a,I(ic,18)+e(title),'',a==='delete-task'?'destructive':'',idk(id))).join('')}</div>`,{cls:'dialog-compact',context:'快捷标记 · 点选即保存'});
+    <div class="actions-list">${H.modules.origin4?.link(t)||''}${H.modules.files.buttons('tasks',id)}${commands.map(([a,ic,title])=>button(a,I(ic,18)+e(title),'',a==='delete-task'?'destructive':'',idk(id))).join('')}</div>`,{cls:'dialog-compact',context:'快捷标记 · 点选即保存'});
 }
-function makeRow(values){
+// A new task has no original source lines, even if seeded from an imported row.
+function makeRow({origin,origins,...values}={}){
   return {id:uidLabel('task'),title:'',date:S.date,start:'',end:'',due:'',project:'',color:'none',urgency:0,done:false,follow:false,followDate:'',mode:'',note:'',...values};
 }
 function taskSubmit(form,again=false,attach=false){
@@ -390,11 +399,28 @@ function templates(k){
   H.modules.catalog.refresh(form);
   if(k==='stored')H.toast('已套用自定义模板');
 }
+function runGapText(iso,run){
+  if(run!=='no')return '';
+  const days=PhiRunGap.preview(S.data,iso,run);
+  return days===null?'':`未跑第 ${days} 天`;
+}
+function refreshRunGap(form){
+  const status=$('#review-run-gap',form);
+  if(!status)return;
+  const text=runGapText(form.dataset.date,form.elements.run.value);
+  if(status.textContent!==text)status.textContent=text;
+}
+H.modules.review={
+  event({target}){if(target.name==='run')refreshRunGap(target.form);},
+  restored:refreshRunGap
+};
 function review(kind,iso=S.date){
   const isWeek=kind==='week';
   if(isWeek)iso=D.monday(iso);
   const r={...(S.data[isWeek?'weekly':'daily'][iso]||{})};
-  const main=`${isWeek?'':`<div class="pair">${input('起床时间','wake',r.wake,'time')}${select('跑步','run',[['','未记'],['yes','已跑'],['no','未跑']],r.run||'')}</div>
+  const main=`${originTools(r)}${isWeek?'':`<div class="pair">${input('起床时间','wake',r.wake,'time')}
+    <div class="review-run">${select('跑步','run',[['','未记'],['yes','已跑'],['no','未跑']],r.run||'')}
+      <span id="review-run-gap" role="status" aria-live="polite" aria-atomic="true">${e(runGapText(iso,r.run))}</span></div></div>
     <div class="inline-tools">${button('wake-now','刚起床','','text-button',iso!==D.today()?' disabled':'')}${button('wake-reset','时间未知','','text-button')}</div>
     ${check('恢复日 · Recovery','recovery',r.recovery)}<p class="help">恢复日也可以照常安排事项。未记录不计为零。</p>`}
     <fieldset><legend>${isWeek?'本周':'当天'}自评</legend><div id="review-stars">${stars(isWeek?'form-week':'form',r.rating,r.extra)}</div><p class="help">点同一颗星清空评分，右侧「＋」单独记录额外星。</p></fieldset>
@@ -412,8 +438,12 @@ function setRating(where,n){
 function submitReview(form){
   const f=new FormData(form),iso=form.dataset.date,week=form.dataset.kind==='week';
   const val={...S.inspect,note:String(f.get('note')||'')};
-  if(!week)Object.assign(val,{wake:f.get('wake'),run:f.get('run'),recovery:f.has('recovery')});
-  H.change(week?'已保存周记':'已保存每日记录',d=>{const group=week?'weekly':'daily';d[group][iso]={...d[group][iso],...val};});
+  if(!week)Object.assign(val,{wake:f.get('wake'),recovery:f.has('recovery')});
+  H.change(week?'已保存周记':'已保存每日记录',d=>{
+    const row=d[week?'weekly':'daily'][iso]??={};
+    Object.assign(row,val);
+    if(!week)PhiRunGap.set(row,f.get('run'));
+  });
 }
 function projectForm(id=''){
   const p=proj(id)||{};
@@ -500,7 +530,7 @@ function taskAction(a,b){
     case 'recovery':H.change('已更新每日记录',d=>{
       const r=d.daily[S.date]??={};
       if(a==='recovery')r.recovery=!r.recovery;
-      else r.run=a==='run'?b.dataset.value:({yes:'no',no:'','':'yes'}[r.run||'']);
+      else PhiRunGap.set(r,a==='run'?b.dataset.value:({yes:'no',no:'','':'yes'}[r.run||'']));
     });break;
     case 'quick-flag':{
       const field=b.dataset.field;

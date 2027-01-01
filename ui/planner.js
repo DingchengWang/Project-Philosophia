@@ -15,11 +15,11 @@
       <div class="wordmark"><img src="./assets/brand.svg" alt="" width="38" height="38"><strong lang="el">Φιλοσοφία</strong></div>
       <nav aria-label="主要分区">${nav.map(navItem).join('')}</nav>
       <div class="rail-projects"><div class="rail-head"><span>我的项目</span>${iconBtn('new-project','plus','新建项目','','',16)}</div>
-      ${S.data.projects.map(p=>button('project',dot(p.color)+`<span>${e(p.name)}</span>`+`<small>${left.get(p.id)||''}</small>`,'',`rail-p ${S.project===p.id?'selected':''}`,idk(p.id))).join('')||'<span class="tiny-hint">点击 + 创建第一个项目</span>'}</div>
+      ${S.data.projects.filter(p=>p.status!=='archived'||S.project===p.id).map(p=>button('project',dot(p.color)+`<span>${e(p.name)}</span>`+`<small>${left.get(p.id)||''}</small>`,'',`rail-p ${S.project===p.id?'selected':''}`,idk(p.id))).join('')||'<span class="tiny-hint">点击 + 创建项目</span>'}</div>
       <div class="rail-foot">
       ${button('reflection-open',I('star',18)+'记录回顾','按月、学期或年回顾','tool toolbox-sidebar')}
       ${button('status',I('sync',18)+(S.memory?'如何配对':'同步与设备'),'','tool')}${button('settings',I('settings',18)+'设置与备份','','tool')}
-      ${button('tour','<i></i>功能测试 <span>v0.4.0 '+I('info',13)+'</span>','使用说明','version')}</div>
+      ${button('tour','<i></i>'+(S.memory?'内存示例':'使用说明')+' <span>v1.0.0 '+I('info',13)+'</span>','使用说明','version')}</div>
     </aside>`;
   }
   function toolbar(){
@@ -62,14 +62,21 @@
   }
   function modeSymbol(t){
     const [sym,label]=displayMode(t.mode);
-    return `<span class="symbols">${t.urgency?`<b class="bang" aria-label="紧急 ${t.urgency} 级">${'!'.repeat(t.urgency)}</b>`:''}${t.originalMark?`<b class="original-mark" title="${e(H.legendName(t.originalMark==='⭕'?'circle':'cross'))}">${e(t.originalMark)}</b>`:''}${t.done?`<b class="tiny-done" title="已完成">${I('check',12)}</b>`:''}${t.follow?`<b class="return" title="待跟进">↩︎</b>`:''}${sym?`<b class="mode" title="${label}" aria-label="${label}">${sym}</b>`:''}</span>`;
+    const original=t.originalMark?`<b class="original-mark" title="${e(originalLabel(t))}">${e(t.originalMark)}</b>`:'';
+    return `<span class="symbols">${t.urgency?`<b class="bang" aria-label="紧急 ${t.urgency} 级">${'!'.repeat(t.urgency)}</b>`:''}${original}${t.done?`<b class="tiny-done" title="已完成">${I('check',12)}</b>`:''}${t.follow?`<b class="return" title="待跟进">↩︎</b>`:''}${sym?`<b class="mode" title="${label}" aria-label="${label}">${sym}</b>`:''}</span>`;
   }
+  const originalLabel=t=>'原始标记 '+H.legendName(t.originalMark==='⭕'?'circle':'cross');
+  const unknownCompletion=t=>t.origin&&t.done&&PhiWork.completion(t).source==='unknown';
   const timeSpan=t=>t.start?`${t.start}${t.end?' – '+(t.end<t.start?'次日 ':'')+t.end:''}`:'';
   function row(t,kind='',clash=false){
     const p=proj(t.project),tag=p?`<span class="project-tag">${dot(p.color)}${e(p.name)}</span>`:'';
+    const source=H.modules.origin4?.link(t,'原文')||'';
+    const unknown=unknownCompletion(t);
+    const editLabel=[`编辑 ${t.title}`,t.originalMark&&originalLabel(t),unknown&&'已完成，完成日期未知'].filter(Boolean).join('，');
     let sub=[];
     if(kind==='follow')sub.push(t.followDate?`${t.followDate<D.today()?'已过期 · ':t.followDate===D.today()?'今天 · ':''}${fullShort(t.followDate)} 跟进`:'跟进日待定');
     if(kind==='project'||kind==='follow'||kind==='result')sub.push(`${fullShort(t.date)}${t.start?' '+timeSpan(t):''}`);
+    if(unknown)sub.push('完成日期未知');
     if(t.end&&!t.start)sub.push(`${t.end} 结束`);
     if(t.due)sub.push(`${t.due.slice(0,4)!==t.date.slice(0,4)?fullShort(t.due):shortDate(t.due)} ${t.due.slice(11)} 截止`);
     if(kind===''&&t.followDate&&t.follow)sub.push(`${t.followDate.slice(0,4)!==t.date.slice(0,4)?fullShort(t.followDate):shortDate(t.followDate)} 跟进`);
@@ -84,7 +91,8 @@
     const time=t.start&&!kind?`<span class="row-time"><b>${e(t.start)}</b>${t.end?`<small>${t.end<t.start?'次日 ':''}${e(t.end)}</small>`:''}</span>`:'';
     return `<div class="${cx('task',t.done&&'done',!!time&&'timed',!!kind&&'is-detail')}" data-task="${e(t.id)}">
       ${button('toggle',t.done?I('check',14):'',(t.done?'标为未完成 · ':'完成 · ')+t.title,'tick',idk(t.id)+` aria-pressed="${!!t.done}"`)}
-      ${button('edit-task',`${time}<span class="task-copy"><span class="task-line">${mark(t.title,t.color)}${modeSymbol(t)}${H.modules.catalog.badge(t)}</span>${sub.length?`<small class="row-meta ${clash||kind==='follow'&&t.followDate&&t.followDate<D.today()?'urgent':''}">${sub.map(e).join('　·　')}</small>`:''}</span>${tag}`,`编辑 ${t.title}`,'task-main',idk(t.id)+(S.data.settings.legend?.[t.color]?key('label',H.legendName(t.color)):''))}
+      ${button('edit-task',`${time}<span class="task-copy"><span class="task-line">${mark(t.title,t.color,t)}${modeSymbol(t)}${H.modules.catalog.badge(t)}</span>${sub.length?`<small class="row-meta ${clash||kind==='follow'&&t.followDate&&t.followDate<D.today()?'urgent':''}">${sub.map(e).join('　·　')}</small>`:''}</span>${tag}`,editLabel,'task-main',idk(t.id)+(S.data.settings.legend?.[t.color]?key('label',H.legendName(t.color)):''))}
+      ${source?`<span class="task-origin">${source}</span>`:''}
       ${kind==='follow'?iconBtn('finish-follow','done',`结束跟进 · ${t.title}`,idk(t.id),'end-follow'):iconBtn('task-menu','more',`更多 · ${t.title}`,idk(t.id),'task-more',17)}
     </div>`;
   }
@@ -126,14 +134,16 @@ ${e(S.draft)}</textarea>
     const all=tasksAt(S.date),{done,total}=tally(all);
     const selected=all.filter(t=>S.filter==='active'?!t.done||t.follow:S.filter==='done'?t.done:true);
     const timed=selected.filter(t=>t.start).sort(sortTimed),flex=selected.filter(t=>!t.start);
-    const pending=followups().filter(t=>t.date!==S.date&&t.followDate&&(t.followDate===S.date||(S.date===D.today()&&t.followDate<S.date)));
+    const today=D.today();
+    const due=S.date===today?PhiFollow3.due(S.data,S.date):S.data.tasks.filter(t=>t.follow&&t.followDate===S.date);
+    const pending=due.filter(t=>t.date!==S.date),isToday=S.date===today;
     return `<section class="agenda">
-      <div class="agenda-head"><div><h2>${S.date===D.today()?'今日事项':'当日事项'}</h2><span class="progress-label">${done} / ${total} 完成</span></div>
+      <div class="agenda-head"><div><h2>${S.date===today?'今日事项':'当日事项'}</h2><span class="progress-label">${done} / ${total} ${all.some(unknownCompletion)?'已勾选':'完成'}</span></div>
       ${tab('filter',[['all','全部'],['active','需处理'],['done','已完成']],S.filter,'filters')}</div>
       ${H.modules.workspace.quickTools(S.date)}
       ${H.modules.plans.day(S.date)}
       ${H.modules.workspace.reminder(S.date)}
-      ${pending.length&&S.filter!=='done'?button('nav',I('follow',16)+`<span>${pending.length} 项${S.date>D.today()?'计划跟进':'跟进已到期'}</span><span class="nudge-title">${e(pending[0].title)}</span>${I('chevr',15)}`,'查看到期跟进','nudge',key('nav','follow')):''}
+      ${pending.length&&S.filter!=='done'?button(isToday?'nav':'context4-follow',I('follow',16)+`<span>${pending.length} 项${isToday?'跟进已到期':'当天跟进'}</span><span class="nudge-title">${e(pending[0].title)}</span>${I('chevr',15)}`,isToday?'查看到期跟进':'查看当天跟进','nudge',isToday?key('nav','follow'):key('date',S.date)):''}
       ${group('定时安排','clock',timed,'',dayClashes())}${group('自由安排','list',flex)}
       ${selected.length?'':empty('check',total?'暂无符合条件的事项':'当天暂无事项',total?'切换筛选可查看其他事项。':'直接在下方输入标题，或新建定时安排。')}
       ${quick()}</section>`;
@@ -151,54 +161,74 @@ ${e(S.draft)}</textarea>
   }
   function records(){
     const d=S.data.daily[S.date]||{},m=D.monday(S.date),w=S.data.weekly[m]||{};
+    const runGap=PhiRunGap.days(S.data,S.date);
+    const weekTitle=m===D.monday(D.today())?'本周回顾':'该周回顾';
     return `<section class="card diary">
-      <div class="card-head"><h2>每日记录</h2>${iconBtn('review','edit','编辑每日记录',key('where','day'),'subtle-ic',16)}</div>
+      <div class="card-head"><h2>每日记录</h2><div class="hstack">${H.modules.origin4?.link(d,'当日原文')||''}${iconBtn('review','edit','编辑每日记录',key('where','day'),'subtle-ic',16)}</div></div>
+      <div class="week-range">${dayText(S.date,true)} · 星期${wd(S.date)}</div>
       <div class="log-item"><span>${I('sunrise',18)}起床</span>${button('review',`${e(d.wake||'未记')}${I('chevr',14)}`,'记录起床时间','log-value',key('where','day'))}</div>
       <div class="log-item"><span>${I('run',18)}跑步</span>${tab('run',[['yes','已跑'],['no','未跑'],['','未记']],d.run||'','runs')}</div>
+      ${runGap?`<div class="record-run-days">未跑第 ${runGap} 天</div>`:''}
       <div class="log-item"><span>${I('leaf',17)}恢复日</span>${button('recovery','<span></span>','切换恢复日','flip',`role="switch" aria-checked="${!!d.recovery}"`)}</div>
       <div class="rate-line"><span>日评</span>${stars('day',d.rating,d.extra)}</div>
       ${d.note?button('review',e(d.note),'编辑当天小记','diary-text',key('where','day')):''}
       <div class="week-review">
-        <div class="card-head"><h2>本周回顾</h2>${iconBtn('review','edit','编辑本周回顾',key('where','week'),'subtle-ic',16)}</div>
-        <div class="week-range link-row">${shortDate(m)} – ${shortDate(D.add(m,6))}${button('nav','打开周记 '+I('chevr',14),'打开本周周记','week-shortcut',key('nav','week'))}</div>
+        <div class="card-head"><h2>${weekTitle}</h2><div class="hstack">${H.modules.origin4?.link(w,'周记原文')||''}${iconBtn('review','edit','编辑'+weekTitle,key('where','week'),'subtle-ic',16)}</div></div>
+        <div class="week-range link-row"><span>${PhiWork.dateRange(m,D.add(m,6))}</span>${button('nav','打开周记 '+I('chevr',14),'打开所选周的周记','week-shortcut',key('nav','week'))}</div>
         <div class="rate-line"><span>周评</span>${stars('week',w.rating,w.extra)}</div>
-        ${w.note?button('review',e(w.note),'编辑本周小记','diary-text',key('where','week')):''}
+        ${w.note?button('review',e(w.note),'编辑周记','diary-text',key('where','week')):''}
       </div>
     </section>`;
   }
   function compactRecord(){
-    const d=S.data.daily[S.date]||{},w=S.data.weekly[D.monday(S.date)]||{};
+    const d=S.data.daily[S.date]||{},m=D.monday(S.date),w=S.data.weekly[m]||{};
+    const runGap=PhiRunGap.days(S.data,S.date);
+    const runLabel=runGap?`<span id="record-run-state">未跑</span><span id="record-run-days" class="record-run-days">第 ${runGap} 天</span>`:d.run==='yes'?'已跑':'跑步';
+    const dayLink=H.modules.origin4?.link(d,'当日原文')||'',weekLink=H.modules.origin4?.link(w,'周记原文')||'';
     return `<div class="mini-log" aria-label="每日与每周记录">
       ${button('review',I(d.recovery?'leaf':'sunrise',16)+e(d.wake||(d.recovery?'恢复日':'起床')),'编辑每日记录','',key('where','day'))}
-      ${button('run-cycle',I('run',16)+({yes:'已跑',no:'未跑'}[d.run]||'跑步'),'切换跑步记录')}
+      ${button('run-cycle',I('run',16)+runLabel,'切换跑步记录',runGap?'record-run-cycle':'',runGap?' aria-describedby="record-run-state record-run-days"':'')}
       ${button('review',I('star',15)+(d.rating||d.extra?(d.rating||'')+(d.extra?'+':''):'日评'),'修改日评','',key('where','day'))}
       ${button('review',I('calendar',15)+(w.rating||w.extra?`周 ${w.rating||''}${w.extra?'+':''}`:'周评'),'修改周评','',key('where','week'))}
+      ${dayLink||weekLink?`<div class="record-sources"><span>${weekLink?PhiWork.dateRange(m,D.add(m,6)):dayText(S.date,true)}</span><div class="hstack">${dayLink}${weekLink}</div></div>`:''}
     </div>`;
   }
   function todayView(){
-    return `<div class="today-layout"><div class="day-panel">${hero()}${week()}${compactRecord()}${agenda()}</div><aside class="summary">${miniCalendar()}${records()}</aside></div>`;
+    return `<div class="today-layout"><div class="day-panel">${hero()}${H.modules.context4?.months(S.date,'today')||''}${week()}${compactRecord()}${agenda()}</div><aside class="summary">${miniCalendar()}${records()}</aside></div>`;
   }
   function calendarView(){
     const index=new Map();
     for(const t of S.data.tasks){if(!index.has(t.date))index.set(t.date,[]);index.get(t.date).push(t)}
     const month=S.month,days=D.grid(month),weekLabels=Array.from('一二三四五六日');
     if(days[35].slice(0,7)!==month.slice(0,7))days.splice(35);
+    const gaps=new Map();
+    for(const dt of days){
+      if(S.data.daily[dt]?.run!=='no')continue;
+      const n=PhiRunGap.days(S.data,dt);
+      if(n)gaps.set(dt,n);
+    }
+    const gapText=dt=>`未跑第 ${gaps.get(dt)} 天`;
     const l=D.labels(S.date,S.data.rules);
     const ts=tasksAt(S.date).sort(sortTimed),clashes=dayClashes();
     return `<div class="wide-page">
     ${head('日历','',button('timeline-open',I('calendar',16)+'计划时间线','','secondary'))}
     ${H.modules.workspace.calendarTools()}
+    ${H.modules.context4?.months(month,'calendar')||''}
     <div class="cal-tools"><h2>${H.modules.workspace.monthTitle(month)}</h2><div>${arrow('cal-month',-1,'上个月')}${button('cal-now','今天','','secondary small')}${arrow('cal-month',1,'下个月')}</div></div>
+    ${gaps.size?'<p class="c4-gap-key">「未」后的数字表示连续未跑步的天数。</p>':''}
     <section class="large-cal">
       ${weekLabels.map(d=>`<div class="col-week">周${d}</div>`).join('')}
       ${days.map(dt=>{
-        const items=index.get(dt)||[],sel=S.date===dt,rate=S.data.daily[dt];
+        const items=index.get(dt)||[],sel=S.date===dt,rate=S.data.daily[dt],gap=gaps.get(dt);
+        const badge=gap?`<span class="c4-gap"><span class="c4-gap-long">${gapText(dt)}</span><span class="c4-gap-short">未${gap}</span></span>`:'';
         return button('cal-select',`<span class="cal-day-top"><b>${+dt.slice(-2)}</b>${rate?.rating||rate?.extra?`<em>★ ${rate.rating||''}${rate.extra?'+':''}</em>`:rate?.recovery?I('leaf',13):''}</span>
          <span class="cal-snips">${items.slice(0,2).map(t=>`<span class="snip c-${t.color||'none'}">${e(t.title)}</span>`).join('')}${items.length>2?`<small>+${items.length-2}</small>`:''}</span>
-         <span class="cal-total">${items.length?`${items.length} 项`:rate?.extra||rate?.rating?`★${rate.rating||''}${rate.extra?'+':''}`:rate?.recovery?'休':''}</span>`,`${dayText(dt,true)}，${items.length} 项`,cx('day-block',dt===D.today()&&'current',dt.slice(0,7)!==month.slice(0,7)&&'dim',sel&&'sel'),key('date',dt)+` aria-pressed="${sel}"${!allowedDate(dt)?' disabled':''}`);
+         <span class="cal-total">${items.length?`${items.length} 项`:rate?.extra||rate?.rating?`★${rate.rating||''}${rate.extra?'+':''}`:rate?.recovery?'休':''}</span>${badge}`,`${dayText(dt,true)}，${items.length} 项`,cx('day-block',dt===D.today()&&'current',dt.slice(0,7)!==month.slice(0,7)&&'dim',sel&&'sel'),key('date',dt)+` aria-pressed="${sel}"${gap?' aria-description="'+gapText(dt)+'"':''}${!allowedDate(dt)?' disabled':''}`);
       }).join('')}
     </section>
-    <div class="cal-chosen"><div><h2>${dayText(S.date)} · 星期${wd(S.date)}</h2>${button('rules',e([l.term,l.project,l.phase].filter(Boolean).join(' · ')||'调整所选日')+I('edit',13),'调整所选日','p3-selected-rules')}</div><div class="jump-tools">${button('nav','查看整周','','secondary small',key('nav','week'))}${button('view-stats','本月统计','','secondary small',key('kind','month'))}${button('select-day','进入当天 '+I('arrow',15),'','subtle',key('date',S.date))}</div></div>
+    <div class="cal-chosen"><div><h2>${dayText(S.date,true)} · 星期${wd(S.date)}</h2>
+      ${gaps.has(S.date)?`<p class="c4-gap-detail">${I('run',15)}${gapText(S.date)}</p>`:''}
+      ${button('rules',e([l.term,l.project,l.phase].filter(Boolean).join(' · ')||'调整所选日')+I('edit',13),'调整所选日','p3-selected-rules')}</div><div class="jump-tools">${button('nav','查看整周','','secondary small',key('nav','week'))}${button('view-stats','本月统计','','secondary small',key('kind','month'))}${button('select-day','进入当天 '+I('arrow',15),'','subtle',key('date',S.date))}</div></div>
     ${ts.map(t=>row(t,'',clashes.has(t.id))).join('')||empty('calendarPlus','尚未安排','','new-task','添加事项')}</div>`;
   }
   // Dedicated period, project, follow-up and reference modules own their views.
@@ -230,7 +260,8 @@ ${e(S.draft)}</textarea>
     const clean=q.trim().normalize('NFKC').toLocaleLowerCase(),parts=clean.split(/\s+/).filter(Boolean);
     if(!clean)return `<div class="search-prompt"><p>按标题、标记、备注、项目、日期或执行方式查找。</p><div class="suggest">${['待跟进','人机协作',D.today(),'已完成'].map(x=>button('query',e(x),'','secondary small',key('value',x))).join('')}</div></div>`;
     const hit=text=>{const s=text.normalize('NFKC').toLocaleLowerCase();return parts.every(t=>s.includes(t));};
-    const ts=S.data.tasks.filter(t=>hit(fkey(t,['title','note','date','due','followDate'])+' '+fkey(proj(t.project)||{},['name'])+' '+(S.data.categories?.[t.category]?.name||'')+' '+Object.values(t.followLog||{}).map(x=>x.note).join(' ')+' '+[displayMode(t.mode).join(' '),t.done?'已完成 ✅':'未完成',t.follow?'待跟进 ↩︎':'',shortDate(t.date),t.urgency?'紧急 '+'❗'.repeat(t.urgency):'',H.legendName(t.color),t.originalMark?H.legendName(t.originalMark==='⭕'?'circle':'cross'):''].join(' '))).sort((a,b)=>b.date.localeCompare(a.date));
+    const matches=new Set(PhiFind3.search(S.data,clean,{kind:'task'}).map(hit=>hit.id));
+    const ts=S.data.tasks.filter(t=>matches.has(t.id)).sort((a,b)=>b.date.localeCompare(a.date));
     const ps=S.data.projects.filter(p=>hit(fkey(p,['name','description','goal'])+' '+Object.values(p.stages||{}).map(s=>s.name).join(' ')+' '+Object.values(p.milestones||{}).map(m=>m.title).join(' ')));
     const rs=S.data.refs.filter(PhiLibrary3.matcher(clean,S.data));
     const days=Object.entries(S.data.daily).map(([dt,r])=>[dt,r,'日评']).concat(Object.entries(S.data.weekly).map(([dt,r])=>[dt,r,'周评'])).filter(([dt,r,label])=>hit(`${dt} ${r.note||''} ${label}`)).sort((a,b)=>b[0].localeCompare(a[0]));

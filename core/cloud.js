@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const target=Object.freeze({owner:'DingchengWang',repo:'Philosophia-Sync-Test',repoId:1519929841,branch:'main',path:'state/board.json'});
+  const target=Object.freeze({owner:'DingchengWang',repo:'Philosophia-Sync-Test',repoId:1519929841,branch:'personal',path:'state/personal.json'});
   const site='https://dingchengwang.github.io/Project-Philosophia/';
   const POLL=15000, COMBINE=1200, SPACING=10000;
   function check(value,code){if(!value)throw Object.assign(new Error(code),{code})}
@@ -26,10 +26,14 @@
     if(r.unchanged)return null;
     check(!r.missing,'missing');
     const head=await PhiCloudBox.open(access.secret,r.text);
+    check(head?.state?.settings?.sample===false,'integrity');
     return {...head,sha:r.sha,etag:r.etag};
   }
   async function connect(text,password,signal){
     const access=await PhiCloudBox.readPair(text,password);
+    return connectAccess(access,signal);
+  }
+  async function connectAccess(access,signal){
     const api=transport(access);
     const head=await read(api,access,signal);
     check(!signal?.aborted,'aborted');
@@ -108,6 +112,7 @@
       if(stopped||document.hidden||!active())return 2500;
       let cloud=PhiVault.cloud();
       if(!cloud)return POLL;
+      check(cloud.base?.settings?.sample===false&&getData()?.settings?.sample===false,'integrity');
       if(cloud.nextAt>Date.now()){
         nextAt=cloud.nextAt;status('rate',{nextAt});return nextAt-Date.now();
       }
@@ -189,6 +194,7 @@
         await PhiVault.assertCurrent();
         check(canContinue()&&equal(intent.snapshot,getData()),'aborted');
       }
+      check(intent.snapshot?.settings?.sample===false,'candidate');
       const rev=cloud.rev+1,receipts={...cloud.receipts,[writer]:intent.id};
       let packet;
       try{
@@ -312,5 +318,5 @@
       const old=base?.files?.[id];return !old||old.key!==item.key||old.hash!==item.hash||old.size!==item.size;
     });
   }
-  globalThis.PhiCloud=Object.freeze({create,connect,equal,site,transport});
+  globalThis.PhiCloud=Object.freeze({create,connect,connectAccess,equal,site,transport});
 })();

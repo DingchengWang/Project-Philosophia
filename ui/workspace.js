@@ -13,9 +13,12 @@
       ['reflection-open','star','记录回顾','按月、学期或年回看评分与生活记录'],
       ['workspace-stats','stats','工作量统计','比较周与月，区分安排和实际投入'],
       ['files-home','clip','附件库','复用、预览或下载加密文件'],
-      ['archive3-open','download','备份与归档','离线阅读、验证和恢复测试日程']
+      ['archive3-open','download','备份与归档','离线阅读、验证和恢复加密备份']
     ];
-    H.sheet('workspace','计划工具',`<div class="p3-map">${rows.map(([a,ic,name,desc])=>
+    const months=Object.keys(S.data.sources||{}).sort();
+    const history=months.length?'<section class="p4-history"><div><b>历史日程</b><span>查看日历或对照当月原文</span></div>'+
+      H.modules.context4.months(S.date)+'</section>':'';
+    H.sheet('workspace','计划工具',`${history}<div class="p3-map">${rows.map(([a,ic,name,desc])=>
       button(a,`${I(ic,20)}<span><b>${name}</b><small>${desc}</small></span>${I('chevr',14)}`,'','p3-tool')).join('')}</div>`,
       {cls:'p3-tool-sheet',context:dayText(S.date,true)+' · 周'+H.wd(S.date),
         footer:S.memory?'':'<a href="./?demo=3" target="_blank" rel="noopener noreferrer" class="p3-examples">在新窗口试用独立示例 '+I('rightup',15)+'</a>'});
@@ -91,7 +94,7 @@
   function reminder(dt){
     if(S.filter==='done')return '';
     const today=D.today();
-    const items=S.data.tasks.filter(t=>!t.done&&t.due&&(t.due.slice(0,10)===dt||(dt===today&&t.due.slice(0,10)<dt)));
+    const items=S.data.tasks.filter(t=>!t.done&&t.due&&!PhiFollow3.isHistorical(t,dt,'due')&&(t.due.slice(0,10)===dt||(dt===today&&t.due.slice(0,10)<dt)));
     if(!items.length)return '';
     return button('workspace-deadlines',I('clock',15)+`<span>${items.length} 项${dt===today?'即将或已经截止':'当天截止'}</span><span class="nudge-title">${e(items[0].title)}</span>${I('chevr',14)}`,
       '查看截止事项','nudge p3-due',key('date',dt));

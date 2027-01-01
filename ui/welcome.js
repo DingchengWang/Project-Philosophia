@@ -137,13 +137,13 @@
           </figure>
         </div>
         <section class="welcome-setup" aria-labelledby="pair-heading">
-          <div class="welcome-title"><h1 id="pair-heading">配对此设备</h1><span>测试版 · 仅用虚构数据</span></div>
+          <div class="welcome-title"><h1 id="pair-heading">配对此设备</h1><span>个人日程 · v1.0.0</span></div>
           <p class="welcome-intro"></p>
           <details>
             <summary>首次使用与获取配对码${PhiIcon('down',16)}</summary>
             <ol>
               <li>用 Safari 添加到主屏幕或程序坞，从新图标打开。</li>
-              <li>运行 Mac 上的「配置测试设备.command」。新授权预选 No expiration（永不过期）。仅选择 Philosophia-Sync-Test，确认 Contents 可读写。</li>
+              <li>已授权时，打开 Mac 上的「配置设备.command」选「复制配对码」，直接进行第 4 步。新建授权默认永不过期，只选择指定的日程私有仓库，确认 Contents 可读写。</li>
               <li>将令牌粘贴到 Mac 工具，设置一次配对密码，工具会复制加密配对码。</li>
               <li>三台设备共用一份配对码。剪贴板失效时，重开工具选「复制配对码」。也可选「显示文件」，隔空投送 .phipair 文件。</li>
             </ol>

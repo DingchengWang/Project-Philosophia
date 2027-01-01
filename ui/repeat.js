@@ -32,17 +32,67 @@
     const upcoming = rows.filter(t => !t.done && t.date >= today).sort((a,b) => a.date.localeCompare(b.date));
     const until = rule.stopped ? rule.stopped + ' 起停止' : rule.end + ' 截止';
     const status = rule.stopped ? '已停止' : rule.end < today ? '已到期' : rule.start > today ? '未开始' : '进行中';
-    const edit = rule.stopped ? '恢复并预览' : '编辑或延长';
+    const edit = rule.stopped ? '恢复并预览' : rule.end < today ? '续排或编辑' : '编辑或延长';
+    const target = upcoming[0] || (rows.length === 1 ? rows[0] : null);
     return `<article class="repeat-card">
-      <span class="repeat-pill">${status} · 共 ${rows.length} 次</span>
+      <div class="repeat-card-head">
+        <span class="repeat-pill">${status}${rows.length < 2 ? ' · 共 '+rows.length+' 次' : ''}</span>
+        ${rows.length > 1 ? button('repeat-browse','共 '+rows.length+' 次 · 按月查看'+I('chevr',15),'','text-button',idk(id)) : ''}
+      </div>
       <h3>${e(rule.template.title)}</h3>
       <p class="repeat-hint">${e(describe(rule))} · ${e(rule.start)} 起 · ${e(until)}</p>
       <div class="repeat-actions">
         ${button('repeat-edit',edit,'','subtle',idk(id))}
-        ${upcoming.length ? button('repeat-open','下一次 · '+H.shortDate(upcoming[0].date),'','text-button',idk(upcoming[0].id)) : ''}
+        ${target ? button('repeat-open',(upcoming.length ? '下一次 · ' : '查看 · ')+H.shortDate(target.date),'','text-button',idk(target.id)) : ''}
         ${!rule.stopped && rule.end >= today ? button('repeat-stop','停止后续','','text-button',idk(id)) : ''}
       </div>
     </article>`;
+  }
+
+  function monthNav(keys, month) {
+    if (keys.length < 2) return '';
+    const i = keys.indexOf(month);
+    const arrow = (step,icon,label,neighbor) => H.iconBtn('repeat-'+step,icon,label,
+      neighbor ? key('month',neighbor) : ' disabled');
+    return `<div class="repeat-nav">
+      ${arrow('prev','chevl','上一个有安排的月份',keys[i-1])}
+      <select data-repeat-month aria-label="查看月份">${H.options(keys.map(m => [m,H.currentMonth(m+'-01')]),month)}</select>
+      ${arrow('next','chevr','下一个有安排的月份',keys[i+1])}
+    </div>`;
+  }
+
+  // Browse saved occurrences by their actual date, even if a single edit
+  // moved one outside the rule's current range or into another month.
+  function monthList(id, selected) {
+    const rule = saved(id), today = D.today();
+    const rows = S.data.tasks.filter(t => t.seriesId === id)
+      .sort((a,b) => a.date.localeCompare(b.date) || H.sortTimed(a,b));
+    if (!rule || !rows.length) return '';
+    const keys = [...new Set(rows.map(t => t.date.slice(0,7)))];
+    const month = keys.includes(selected) ? selected : keys.find(m => m >= today.slice(0,7)) || keys.at(-1);
+    const inMonth = rows.filter(t => t.date.startsWith(month));
+    const list = inMonth.map(t => {
+      const labels = ['周'+wd(t.date)];
+      if (t.start) labels.push(t.start);
+      if (t.done) labels.push('已完成');
+      if (t.date !== t.seriesDate) labels.push('原定 '+H.fullShort(t.seriesDate));
+      else if (t.seriesException) labels.push('单独调整');
+      const title = t.title !== rule.template.title ? `<strong>${e(t.title)}</strong>` : '';
+      return button('repeat-open',`<b>${H.shortDate(t.date)}</b><span>${e(labels.join(' · '))}${title}</span>${I('chevr',16)}`,
+        '', 'repeat-item', idk(t.id)+key('date',t.date)+(t.date===today?' aria-current="date"':''));
+    }).join('');
+    const done = inMonth.filter(t => t.done).length;
+    return `${monthNav(keys,month)}
+      <p class="repeat-summary" role="status">${keys.length === 1 ? H.currentMonth(month+'-01')+' · ' : ''}共 ${inMonth.length} 次${done ? ' · 已完成 '+done+' 次' : ''}</p>
+      <div>${list}</div>`;
+  }
+
+  function browse(id) {
+    const body = monthList(id,S.date.slice(0,7));
+    if (!body) return home();
+    H.sheet('repeat-browse',saved(id).template.title,
+      `<div class="repeat-panel repeat-browser" data-p3="repeat"${idk(id)}>${body}</div>`,
+      {back:'repeat-home',context:'重复安排 · 按月查看'});
   }
 
   function home() {
@@ -52,7 +102,7 @@
     const inactive = rule => Number(!!rule.stopped || rule.end < today);
     records.sort(([,a],[,b]) => inactive(a)-inactive(b) || a.end.localeCompare(b.end));
     const body = `<div class="repeat-panel">
-      <div class="repeat-actions">${button('repeat-from-date',I('plus',16)+'新建重复事项','','primary',key('date',S.date))}</div>
+      <div class="repeat-actions">${button('repeat-from-date',I('plus',16)+'新建重复事项','','primary',key('date',S.date < today ? today : S.date))}</div>
       <p class="repeat-hint">选择起止日，预览并跳过个别日期。每次都能在当天单独编辑或删除，已删除的日期不会在延长时补回。</p>
       ${records.length ? records.map(entry => card(entry,bySeries.get(entry[0]),today)).join('') : '<p class="repeat-summary">还没有重复安排。</p>'}
     </div>`;
@@ -87,21 +137,23 @@
     </details>`;
   }
 
-  function editor({id = H.uid(), sourceId = '', iso = S.date, editing = false} = {}) {
+  function editor({id = H.uid(), sourceId = '', iso = S.date, editing = false, month = ''} = {}) {
     const old = editing && saved(id);
     const source = sourceId && byTask(sourceId);
     if ((editing && !old) || (sourceId && !source)) return H.toast('安排已变化，请重新打开。');
-    const start = old?.start || source?.date || (H.allowedDate(iso) ? iso : D.today());
+    const today = D.today(), history = source && source.date < today;
+    const start = history ? today : old?.start || source?.date || (H.allowedDate(iso) ? iso : today);
     const rule = old || {
-      start, end:upper(D.month(start,3)), kind:'weekly', interval:1, weekdays:[dayNumber(start)],
+      start, end:upper(D.month(start,3)), kind:'weekly', interval:1, weekdays:[dayNumber(source?.date || start)],
       monthly:'clamp', skip:{}, template:R.templateOf(source || {project:S.project})
     };
     const t = rule.template;
     const hint = editing ? '只调整今天及以后的安排。单独编辑过的事项，以及已有完成、跟进、用时记录或关联资料和附件的事项都会保留。' :
+      history ? '从今天起排，默认沿用原来的星期。历史事项保持独立，完成、跟进和用时记录留在原处。' :
       source ? '原事项的日期入选时，保留原内容并纳入系列。完成、跟进和用时只保留在原事项上。' :
       '按所选范围生成，含起止日期。到期后可手动延长。';
     const body = `<div class="repeat-panel">
-      <p class="repeat-hint">${hint}</p>
+      <p class="repeat-hint">${hint}${source?.origin && source.note ? '原备注仅留在原事项上。' : ''}</p>
       ${area('事项名称','title',t.title,'required maxlength="4096" placeholder="要反复安排的事项"',1)}
       <div class="repeat-row">
         ${input('开始日期','from',rule.start,'date','required '+dateAttrs)}
@@ -109,7 +161,7 @@
       </div>
       <div class="repeat-actions">
         ${button('repeat-extend','延长一个月','','subtle')}
-        <span class="repeat-hint">最长 731 天</span>
+        <span class="repeat-hint">每期最长 ${R.MAX_SPAN} 天</span>
       </div>
       <div class="repeat-row">
         ${select('重复方式','kind',kinds,rule.kind)}
@@ -130,7 +182,7 @@
     H.sheet('repeat-rule',title,body,{
       form:'repeat-rule-form',save:editing?'保存安排':'生成事项',focus:!t.title?'[name=title]':'',
       data:' data-p3="repeat"' + idk(id) + key('source',sourceId) + key('editing',editing?'1':'') +
-        key('skip',Object.keys(rule.skip).join(',')) + key('auto-day',editing?'':'1')
+        key('skip',Object.keys(rule.skip).join(',')) + key('auto-day',editing?'':'1') + key('month',month)
     });
     refresh($('#repeat-rule-form'));
   }
@@ -140,7 +192,7 @@
     if (!t) return H.toast('这条事项已不存在。');
     if (!R.linked(t)) return editor({sourceId:id});
     if (!saved(t.seriesId)) return H.toast('找不到原重复安排，仍可单独编辑本次事项。');
-    editor({id:t.seriesId,editing:true});
+    editor({id:t.seriesId,editing:true,month:t.seriesDate.slice(0,7)});
   }
   function fromDate(iso) { editor({iso}); }
 
@@ -183,7 +235,8 @@
 
   function preview(form, rule) {
     const today = D.today();
-    const all = R.dates({...rule,skip:{}}).filter(date => !form.dataset.editing || date >= today);
+    const future = form.dataset.editing || form.dataset.source;
+    const all = R.dates({...rule,skip:{}}).filter(date => !future || date >= today);
     const chosen = all.filter(date => !rule.skip[date]);
     let plan, warning = '';
     try {
@@ -196,11 +249,9 @@
     const monthDates = all.filter(date => date.slice(0,7) === month);
     const summary = chosen.length ? describe(rule) + ' · 已选 ' + chosen.length + ' / ' + all.length + ' 次' :
       all.length ? '已跳过本期所有日期' : '范围内没有可安排的日期';
-    const sourceInfo = form.dataset.source && plan && !plan.adopted ?
+    const sourceInfo = form.dataset.source && byTask(form.dataset.source)?.date >= today && plan && !plan.adopted ?
       '<p class="repeat-hint">原日期未入选，原事项将独立保留。</p>' : '';
-    const nav = monthKeys.length > 1 ?
-      `<label class="field"><span>查看月份</span><select data-repeat-month>${H.options(monthKeys.map(m =>
-        [m,H.currentMonth(m+'-01')]),month)}</select></label>` : '';
+    const nav = monthNav(monthKeys,month);
     const chips = monthDates.map(iso => {
       const fixed = protectedDates.has(iso);
       const include = fixed || !rule.skip[iso];
@@ -208,7 +259,9 @@
       return button('repeat-skip', H.shortDate(iso)+' '+wd(iso), label, '',
         key('date',iso) + ` aria-pressed="${include}"${fixed?' disabled':''}`);
     }).join('');
+    const rolled = form.dataset.editing && !form.dataset.manualStart && saved(form.dataset.id)?.start < rule.start;
     return `<p class="repeat-summary" role="status">${e(summary)}</p>
+      ${rolled ? '<p class="repeat-hint">本期起点已顺延，历史记录不变。</p>' : ''}
       ${plan ? `<p class="${plan.remove.length?'repeat-warn':'repeat-hint'}">${e(diffText(plan))}</p>` : ''}
       ${sourceInfo}
       ${warning ? `<p class="repeat-warn">${e(warning)}</p>` : ''}
@@ -216,58 +269,95 @@
       <div class="repeat-dates">${chips}</div>` : ''}`;
   }
 
-  function refresh(form) {
+  function refresh(form, resetScroll = false) {
     const f = form.elements, kind = f.kind.value;
     $('.error',form).hidden = true;
     form.dataset.previewDay = D.today();
+    if (form.dataset.source) f.from.min = form.dataset.previewDay;
+    const expired = form.dataset.editing && f.through.value < form.dataset.previewDay;
+    $('[data-act="repeat-extend"]',form).textContent = expired ? '从今天续排一个月' : '延长一个月';
     $('[data-repeat-week]',form).hidden = kind !== 'weekly';
     f.monthly.closest('label').hidden = kind !== 'monthly';
     f.interval.disabled = f.interval.closest('label').hidden = kind === 'weekdays';
     $('span',f.interval.closest('label')).textContent = '重复间隔（' + (unit(kind) || '天') + '）';
     const body = $('[data-repeat-preview]',form);
-    const scroll = $('.repeat-dates',body)?.scrollTop || 0;
+    const scroll = resetScroll ? 0 : $('.repeat-dates',body)?.scrollTop || 0;
     try { body.innerHTML = preview(form,read(form)); }
     catch (err) { body.innerHTML = `<p class="repeat-warn" role="status">${e(err.message)}</p>`; }
     const dates = $('.repeat-dates',body);
     if (dates) dates.scrollTop = scroll;
   }
+  function jump(control, month) {
+    const browser = control.closest('.repeat-browser'), form = control.form;
+    if (browser) {
+      const body = monthList(browser.dataset.id,month);
+      if (!body) return home();
+      browser.innerHTML = body;
+      browser.closest('.sheet-body').scrollTop = 0;
+    } else {
+      form.dataset.month = month;
+      refresh(form,true);
+    }
+    const scope = browser || form, action = control.dataset.act;
+    const arrow = action && $(`[data-act="${action}"]:not(:disabled)`,scope);
+    (arrow || $('[data-repeat-month]',scope))?.focus({preventScroll:true});
+  }
   function event(ev) {
     const input = ev.target, form = input.form;
+    if (input.hasAttribute('data-repeat-month')) {
+      if (ev.type === 'change') jump(input,input.value);
+      return;
+    }
     if (form?.id !== 'repeat-rule-form') return;
     // A blur can dispatch change between pointerdown and click. Keep the
     // preview buttons in place if input already rendered this same value.
     if (ev.type === 'input' && input.tagName === 'SELECT') return;
     const value = input.type === 'checkbox' ? input.checked : input.value;
     if (ev.type === 'input') lastInput.set(input,value);
+    if (ev.type === 'change' && input.name === 'through' && form.dataset.editing && !form.dataset.manualStart &&
+        H.allowedDate(input.value) && H.allowedDate(form.elements.from.value) &&
+        D.diff(input.value,form.elements.from.value) >= R.MAX_SPAN) {
+      lastInput.delete(input);
+      return setRange(form,input.value);
+    }
     if (ev.type === 'change' && lastInput.has(input)) {
       const same = lastInput.get(input) === value;
       lastInput.delete(input);
       if (same) return;
     }
-    if (input.hasAttribute('data-repeat-month')) {
-      form.dataset.month = input.value;
-      refresh(form);
-      $('[data-repeat-month]',form)?.focus({preventScroll:true});
-      return;
-    }
     if (input.name.startsWith('weekday')) form.dataset.autoDay = '';
     if (input.name === 'from' && form.dataset.autoDay && H.allowedDate(input.value)) {
       for (let n=1;n<=7;n++) form.elements['weekday'+n].checked = n === dayNumber(input.value);
     }
-    if (input.name === 'from') form.dataset.month = '';
+    if (input.name === 'from') {
+      form.dataset.month = '';
+      if (form.dataset.editing) form.dataset.manualStart = input.value === saved(form.dataset.id)?.start ? '' : '1';
+    }
     refresh(form);
+  }
+
+  function setRange(form, end) {
+    const {from,through} = form.elements;
+    if (form.dataset.editing && !form.dataset.manualStart) {
+      try { from.value = R.extendRange(read(form),end).start; }
+      catch (err) { return H.formError(err.message); }
+    }
+    through.value = end;
+    form.dataset.changed = '1';
+    form.dataset.month = end.slice(0,7);
+    refresh(form,true);
   }
 
   function extend(form) {
     const {from,through} = form.elements;
     if (!H.allowedDate(through.value) || !H.allowedDate(from.value)) return H.formError('请先选择有效的起止日期。');
-    const limit = upper(D.add(from.value, R.MAX_SPAN-1));
+    const limit = form.dataset.editing && !form.dataset.manualStart ? '2199-12-31' : upper(D.add(from.value, R.MAX_SPAN-1));
     if (through.value >= limit) return H.formError('已到范围上限。要继续排期，可将开始日期移至新一期。');
-    const later = D.month(through.value,1);
-    through.value = later > limit ? limit : later;
-    form.dataset.changed = '1';
-    form.dataset.month = through.value.slice(0,7);
-    refresh(form);
+    const anchor = form.dataset.editing && through.value < D.today() ? D.today() : through.value;
+    const next = D.add(anchor,1);
+    const later = next.endsWith('-01') ? D.add(D.month(next,1),-1) : D.month(anchor,1);
+    if (anchor >= limit) return H.formError('请将开始日期移至新一期。');
+    return setRange(form,later > limit ? limit : later);
   }
 
   function toggleSkip(form, iso) {
@@ -282,7 +372,7 @@
 
   function submit(form) {
     if (form.id !== 'repeat-rule-form') return;
-    if (form.dataset.editing && form.dataset.previewDay !== D.today()) {
+    if ((form.dataset.editing || form.dataset.source) && form.dataset.previewDay !== D.today()) {
       refresh(form);
       return H.formError('已经跨日，请核对更新后的预览再保存。');
     }
@@ -321,6 +411,8 @@
       case 'repeat-from-date': return fromDate(date || S.date);
       case 'repeat-from-task': return fromTask(id);
       case 'repeat-edit': return editor({id,editing:true});
+      case 'repeat-browse': return browse(id);
+      case 'repeat-prev': case 'repeat-next': return jump(b,b.dataset.month);
       case 'repeat-open': return H.taskForm(id);
       case 'repeat-stop': return stop(id,false);
       case 'repeat-confirm-stop': return stop(id,true);
@@ -330,13 +422,14 @@
   }
 
   function capture(form) {
-    const {id,source,editing,skip,autoDay,month} = form.dataset;
-    return {id,sourceId:source,editing:!!editing,skip,autoDay,month:month || '',
+    const {id,source,editing,skip,autoDay,month,manualStart} = form.dataset;
+    return {id,sourceId:source,editing:!!editing,skip,autoDay,month:month || '',manualStart:manualStart || '',
       expanded:$('[data-repeat-details]',form).open,scroll:$('.repeat-dates',form)?.scrollTop || 0};
   }
   function restored(form,meta) {
     form.dataset.skip = meta.skip;
     form.dataset.autoDay = meta.autoDay;
+    form.dataset.manualStart = meta.manualStart || '';
     form.dataset.month = meta.month;
     $('[data-repeat-details]',form).open = meta.expanded;
     refresh(form);

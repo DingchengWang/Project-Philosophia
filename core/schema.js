@@ -73,7 +73,7 @@
   const project = {name: text, color, description: text};
   const reference = {title: text, category: text, body: text, starred: bool, updated: blankOr(stamp)};
   const weekly = {rating: scale(5), extra: bool, note: text};
-  const daily = {...weekly, wake: blankOr(clock), run: oneOf('', 'yes', 'no'), recovery: bool};
+  const daily = {...weekly, wake: blankOr(clock), run: oneOf('', 'yes', 'no'), runGap: value => Number.isSafeInteger(value) && value>0 && value<1000000, recovery: bool};
   const settings = {
     counterNames: values => Array.isArray(values) && values.length === 3 && values.every(text),
     createdOn: date, sample: bool,
@@ -92,7 +92,7 @@
     // an editable slot. An earlier end time indicates the following day.
     check(!values.end || (values.start && values.start !== values.end), '自定义模板的起止时间无效。');
     for (const key of ['id', 'title', 'date', 'due', 'done', 'follow', 'followDate', 'note',
-      'completedAt', 'completedOn', 'workLog', 'originalMark', 'followLog', 'seriesId', 'seriesDate', 'seriesException']) {
+      'completedAt', 'completedOn', 'workLog', 'originalMark', 'followLog', 'origin', 'origins', 'seriesId', 'seriesDate', 'seriesException']) {
       check(!Object.hasOwn(values, key), '自定义模板中不能包含事项内容或状态。');
     }
   }
@@ -107,6 +107,7 @@
       }
       check(record(row), label + '记录格式错误。');
       optional(row, fields, label);
+      if (fields === daily && Object.hasOwn(row,'runGap')) check(row.run==='no','连续未跑天数必须对应未跑记录。');
     }
   }
 
@@ -168,7 +169,7 @@
     reviews(state.weekly, weekly, '周评');
     checkRules(state.rules);
     checkSettings(state.settings);
-    for (const validator of ['PhiCatalog','PhiRepeat','PhiPlans','PhiLibrary3','PhiReflection','PhiFollow3','PhiFilesMeta']){
+    for (const validator of ['PhiCatalog','PhiRepeat','PhiPlans','PhiLibrary3','PhiReflection','PhiFollow3','PhiFilesMeta','PhiOrigin4']){
       const module=globalThis[validator];
       if(module?.validate)module.validate(state);
     }

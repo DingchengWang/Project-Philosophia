@@ -111,8 +111,8 @@
   function create(date=today(),blank=false) {
     const initial = {
       version:1, tasks:[], projects:[], refs:[], daily:{}, weekly:{},
-      rules:defaultRules(date),
-      settings:{counterNames:['倒计时 A','倒计时 B','累计天数'],createdOn:date,sample:!blank}
+      rules:blank?PhiDate.emptyRules():defaultRules(date),
+      settings:blank?{createdOn:date,sample:false}:{counterNames:['倒计时 A','倒计时 B','累计天数'],createdOn:date,sample:true}
     };
     if(blank) return initial;
     const {tasks,projects,refs,daily,weekly}=initial;

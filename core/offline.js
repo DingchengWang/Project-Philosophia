@@ -1,6 +1,30 @@
 (() => {
   'use strict';
 
+  // This script runs before any stylesheet or application module. A previous
+  // network-first worker can still answer part of the first upgrade from its
+  // old cache. SRI rejects those bytes; block startup before opening storage.
+  let failed = false;
+  if (globalThis.document?.currentScript) {
+    const scope = new URL('./', location.href).href;
+    function onError(event) {
+      const target = event.target;
+      if (target?.tagName === 'SCRIPT' || (target?.tagName === 'LINK' && target.rel === 'stylesheet') ||
+          (target === globalThis && event.filename?.startsWith(scope))) failed = true;
+    }
+    globalThis.addEventListener('error', onError, true);
+    document.addEventListener('DOMContentLoaded', () => {
+      globalThis.removeEventListener('error', onError, true);
+      if (!failed) return;
+      const host = document.getElementById('app');
+      if (!host) return;
+      host.innerHTML = '<main class="lockpage"><section class="unlock"><h1>程序未完整载入</h1>' +
+        '<p>请联网后重新载入。本机记录已保留。</p><button class="primary" type="button">重新载入</button></section></main>';
+      host.querySelector('button').onclick = () => location.reload();
+      start();
+    }, { once: true });
+  }
+
   // The callback receives {status, online, ready, updated, version}.
   // "online" is a browser hint. Only a verified cache can set "ready".
   // "updated" means the next user-initiated navigation can load the new version.
@@ -33,6 +57,7 @@
     const base = new URL('./', location.href);
     let original = workers.controller;
     let requestNumber = 0;
+    let pending = null;
     const observed = new WeakSet();
 
     function check() {
@@ -46,8 +71,9 @@
         clearTimeout(timeout);
         port1.close();
         if (number !== requestNumber || worker !== workers.controller) return;
-        if (!ready) {
-          publish('error', { ready: false });
+        if (!ready || !/^[0-9a-f]{64}$/.test(version) ||
+            new URL(worker.scriptURL).searchParams.get('v') !== version) {
+          publish('error', { ready: false, updated: false, version: null });
           return;
         }
         const updated = worker !== original;
@@ -76,10 +102,20 @@
     // A distinct worker URL for each build avoids waiting for the browser's
     // periodic check of imported scripts. Never evaluate the manifest in a page.
     async function register() {
-      const response = await fetch(new URL('./cache-list.js', base), {
-        cache: 'no-store', credentials: 'omit', mode: 'same-origin', redirect: 'error', signal
-      });
-      const revision = response.ok && /"version"\s*:\s*"([a-f0-9]{64})"/.exec(await response.text());
+      const attempt = new AbortController();
+      const cancel = () => attempt.abort();
+      signal.addEventListener('abort', cancel, { once: true });
+      const timeout = setTimeout(cancel, 15000);
+      let revision;
+      try {
+        const response = await fetch(new URL('./cache-list.js', base), {
+          cache: 'no-store', credentials: 'omit', mode: 'same-origin', redirect: 'error', signal: attempt.signal
+        });
+        revision = response.ok && /"version"\s*:\s*"([a-f0-9]{64})"/.exec(await response.text());
+      } finally {
+        clearTimeout(timeout);
+        signal.removeEventListener('abort', cancel);
+      }
       if (!revision) throw new Error('Application cache list unavailable');
       const script = new URL('./sw.js', base);
       script.searchParams.set('v', revision[1]);
@@ -94,12 +130,16 @@
     }
 
     function refresh() {
-      check();
-      if (workers.controller && navigator.onLine === false) return;
-      register().catch(() => {
-        // A stopped preview server does not invalidate the last offline copy.
+      if (signal.aborted || pending) return;
+      if (!state.ready) check();
+      if (navigator.onLine === false) {
         if (!workers.controller) publish('error');
-      });
+        return;
+      }
+      pending = register().catch(() => {
+        // An unavailable server does not invalidate the last offline copy.
+        if (!workers.controller) publish('error');
+      }).finally(() => { pending = null; });
     }
 
     workers.addEventListener('controllerchange', check, { signal });
@@ -108,11 +148,16 @@
       publish(state.status);
       refresh();
     }, { signal });
+    const foreground = () => { if (!document.hidden) refresh(); };
+    document.addEventListener('visibilitychange', foreground, { signal });
+    globalThis.addEventListener('pageshow', event => { if (event.persisted) foreground(); }, { signal });
+    const timer = setInterval(foreground, 20 * 60 * 1000);
+    signal.addEventListener('abort', () => clearInterval(timer), { once: true });
 
     publish('checking');
     refresh();
     return stop;
   }
 
-  globalThis.PhiOffline = Object.freeze({ start });
+  globalThis.PhiOffline = Object.freeze({ start, incomplete: () => failed });
 })();

@@ -20,8 +20,9 @@
   };
   const categoryDefaults = {...shared, project: link};
   const projectDefaults = {...shared, category: link};
+  const attributes = {...shared, project: link, category: link};
   const fields = {
-    ...shared, project: link, category: link,
+    ...attributes,
     title: x => text(x) && x.length <= 4096,
     note: x => text(x) && x.length <= 80000
   };
@@ -90,6 +91,7 @@
   }
   const category = (data, key) => lookup(data, 'categories', key);
   const template = (data, key) => lookup(data, 'templates', key);
+  const hasSource = row => row != null && (Object.hasOwn(row, 'origin') || Object.hasOwn(row, 'origins'));
 
   function entries(data, kind) {
     if (kind !== 'categories' && kind !== 'templates') return [];
@@ -102,20 +104,26 @@
   function presets(source, data) {
     const result = {};
     if (!record(source)) return result;
+    // Imported text stays in the original item. Explicit template entries
+    // (including the opt-in title and note controls) have no source pointer.
+    const imported = hasSource(source);
     const slot = validSlot(source);
-    for (const [key, valid] of Object.entries(fields)) {
+    for (const [key, valid] of Object.entries(imported ? attributes : fields)) {
       const value = own(source, key);
       if (!valid(value) || (text(value) && !value.trim())) continue;
       if ((key === 'start' || key === 'end') && !slot) continue;
       if (key === 'category' && !category(data, value)) continue;
-      if (key === 'project' && !data?.projects?.some(p => p.id === value)) continue;
+      if (key === 'project') {
+        const project = data?.projects?.find(p => p.id === value);
+        if (!project || (imported && ['paused', 'archived'].includes(project.status))) continue;
+      }
       result[key] = value;
     }
     return result;
   }
 
   function fromTask(task, data) {
-    const title = own(task, 'title');
+    const title = hasSource(task) ? '' : own(task, 'title');
     const short = text(title) ? title.trim().replace(/[\r\n]+/g, ' ').slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').trimEnd() : '';
     return {name: short || '新模板', ...presets(task, data)};
   }

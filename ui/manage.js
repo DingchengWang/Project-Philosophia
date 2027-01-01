@@ -16,7 +16,7 @@ H.cacheText=cacheText;
 function settings(){
   const offline=cacheText();
   const blocked=weak()?' disabled':'';
-  const description=S.memory?'当前仅临时演示。退出示例后修改消失。':'此设备自动同步到私有测试仓库。传输前先在本机加密。请只写入虚构内容。';
+  const description=S.memory?'当前仅临时演示。退出示例后修改消失。':'个人日程和附件均在本机加密后自动同步。可随时导出独立的加密备份。';
   const names=S.data;
   sheet('settings','设置与备份',`<div class="info-card"><span>${I('shield',19)}${e(H.storeLabel())} · <span id="cache-status">${e(offline)}</span></span><p>${description}</p><small>${names.tasks.length} 条事项　${names.projects.length} 个项目　${names.refs.length} 份资料</small></div>
     ${line('tour','info','使用说明','日程、计划、记录、附件和同步。')}
@@ -36,7 +36,7 @@ function settings(){
     ${line('archive3-open','download','备份与归档','包含附件的加密备份、恢复预览与结构化归档。')}
     ${line('export-month','book','月度阅读版','导出不含长期资料的明文 HTML，离线阅读。')}
     ${line('export-full','download','仅备份日程','加密保存事项、记录和附件清单，不含附件原件。',blocked)}
-    <p class="help">Φιλοσοφία · v0.4.0 · Phase III 功能测试<br>真实资料未经迁移。清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
+    <p class="help">Φιλοσοφία · v1.0.0 · 个人日程<br>清除浏览器网站数据会移除配对和未上传的修改。</p>`,{cls:'settings-sheet'});
 }
 function status(){H.cloudStatus()}
 const marks=['blue','pink','orange','purple','mint','circle','cross'];
@@ -52,8 +52,9 @@ function legendSettings(){
   <p>✅　本次完成　　↩︎　仍需跟进</p><p>“★”　独立额外星</p></div>`,{form:'legend-form',back:'settings',save:'保存标记'});
 }
 function tour(){
-  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v0.4.0</strong><p>Phase III 仅使用虚构日程和虚构附件。配对后，各设备自动同步。临时示例与已配对的日程相互独立。</p></div>
+  sheet('tour','使用说明',`<div class="info-card"><strong>Φιλοσοφία · v1.0.0</strong><p>配对后，各设备自动同步。临时示例与个人日程相互独立。</p></div>
   <div class="tour-lines">
+  <h3>历史日程与原文</h3><p>在「今日」或「日历」选择历史月份。日程可以继续修改，点事项内的「查看原文」仍能对照导入时的文字、颜色与标记。历史跟进单独列出，设置新的跟进日后可回到日常清单。</p>
   <h3>快速记录</h3><p>在今日页底部写一行，按回车或点发送。粘贴多行后，可以拆成多条。标题里的日期和斜杠保持原样。</p>
   <h3>分类、模板和重复安排</h3><p>点顶部的四格图标打开「计划工具」。将常用的项目、优先色、时段和执行方式存为模板，设为常用后可在今日页直接套用。重复安排可预览、跳过或单独改动某一天。</p>
   <h3>快速标记</h3><p>点事项旁的「···」可直接改标记。点名称打开详情，分别设置时段和截止时间。「完成并跟进」保留本次完成记录，同时加入跟进页。</p>
@@ -90,9 +91,9 @@ function archiveScreen(kind){
     return;
   }
   if(weak())return;
-  sheet('archive','创建加密备份',`<p class="help">只备份已提交的测试日程，不含配对凭据、解密密钥或输入框草稿。请单独保管备份密码。</p>
+  sheet('archive','创建加密备份',`<p class="help">备份当前页面已提交的日程、原文和附件清单，不含附件原件、配对凭据、主密钥或未提交草稿。请单独保管备份密码。</p>
     ${input('备份口令','pass','','password','minlength="8" required autocomplete="new-password"')}
-    ${input('重复备份口令','confirm','','password','required autocomplete="new-password"')}`,{form:'export-form',save:'下载加密备份',back:$('.recovery-page')?'':'settings'});
+    `,{form:'export-form',save:'下载加密备份',back:$('.recovery-page')?'':'settings'});
 }
 function download(content,mime,name){
   const url=URL.createObjectURL(new Blob([content],{type:mime}));
@@ -166,7 +167,7 @@ function rulesForm(scope='future',from=S.date){
     <h3 class="sheet-label">三组周次与阶段</h3>${labelRows}
     <h3 class="sheet-label">每日计数</h3>${countRows}
     <div class="info-card rule-demo" id="rule-preview"></div>
-    <p class="help">当前内置阶段和计数仅用于演示。单日调整优先于长期规则。改变生效日期会重新载入当天设置。</p>`,{
+    <p class="help">未设置的阶段和计数会留空。单日调整优先于长期规则。改变生效日期会重新载入当天设置。</p>`,{
     form:'rules-form',data:key('scope',scope),save:'应用设置',extra:one?button('revert-day','恢复当天默认','','text-button',key('date',from)):''
   });
   const form=$('#rules-form');
@@ -294,12 +295,11 @@ async function manageSubmit(form){
       download(PhiArchive.month(S.data,dt),'text/html;charset=utf-8',`Philosophia-${value('month')}.html`);hide();H.toast('已发起下载，请检查保存位置');break;
     }
     case 'export-form':{
-      if(value('pass')!==value('confirm'))return formError('两次输入的备份口令不同。');
       if(value('pass').trim().length<8)return formError('请设置至少 8 个字符的备份口令。');
-      const packet=await PhiVault.seal(S.data,value('pass'));
+      const packet=await PhiArchive3.seal(S.data,value('pass'));
       if(!active())return;
       const serialized=JSON.stringify(packet);
-      if(new Blob([serialized]).size>32*1024*1024)return formError('超出备份文件的 32 MB 上限。当前未导出，请保留原有数据。');
+      if(new Blob([serialized]).size>PhiArchive3.maxBytes)return formError('超出备份大小上限。当前未导出，请保留原有数据。');
       download(serialized,'application/json',`Philosophia-${D.today()}-backup.json`);hide();H.toast('已发起下载，请妥善保存备份和口令');break;
     }
   }

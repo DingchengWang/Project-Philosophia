@@ -37,7 +37,7 @@
       <strong>${e(projectName(p))}</strong>
       <span class="plans-desc">${e(p.goal || p.description || '尚未设置目标')}</span>
       <span class="plans-meta">${metadata(info)}</span>${progress(s)}
-      <span class="tile-foot"><span>里程碑 ${s.milestoneDone} / ${s.milestones.length}</span><span>跟进 ${s.tasks.filter(t=>t.follow).length}</span></span>`,
+      <span class="tile-foot"><span>里程碑 ${s.milestoneDone} / ${s.milestones.length}</span><span>跟进 ${s.tasks.filter(t=>t.follow).length}</span>${s.refs.length ? `<span>资料 ${s.refs.length}</span>` : ''}</span>`,
       '', 'tile plans-tile',idk(p.id));
   }
 
@@ -104,12 +104,25 @@
     </section>`;
   }
 
+  function references(refs) {
+    const limit = S.visibleGroups['project-refs'] || 60;
+    const rows = refs.slice(0,limit).map(r => {
+      const source = H.modules.origin4?.link(r);
+      const info = `<span class="plans-main"><b>${e(r.title || '无标题')}</b><small>${e(r.category || '未分类')}${r.archived?' · 已归档':''}</small></span>`;
+      return `<div class="plans-row plans-ref">
+        ${button('read-ref',info+I('chevr',15),'','plans-link',idk(r.id))}
+        ${source ? `<div class="plans-actions">${source}</div>` : ''}
+      </div>`;
+    }).join('');
+    const more = refs.length > limit ? button('more-rows','继续显示 '+Math.min(refs.length-limit,60)+' 条资料'+I('down',15),
+      '', 'text-button more-rows', key('group','project-refs')) : '';
+    return rows + more;
+  }
+
   function detail(s) {
     const p = s.project;
     const tasks = H.group('需处理','list',s.tasks.filter(t=>!t.done || t.follow),'project') +
       H.group('已完成，无需跟进','done',s.tasks.filter(t=>t.done && !t.follow),'project');
-    const refs = s.refs.map(r => `<div class="plans-row">${button('read-ref',
-      `<span class="plans-main"><b>${e(r.title || '无标题')}</b><small>${e(r.category || '未分类')}${r.archived?' · 已归档':''}</small></span>`+I('chevr',15),'','plans-link',idk(r.id))}</div>`).join('');
     const defaults = H.modules.catalog ? button('catalog-edit-project','事项默认值','','secondary small',idk(p.id)) : '';
     return `<div class="wide-page plans">
       ${button('nav',I('back',16)+'全部项目','','crumb',key('nav','projects'))}
@@ -123,7 +136,7 @@
       </nav>
       ${section('stages','项目阶段',add('stage','新建阶段',p.id),stages(s),'可为各阶段单独设置起始周数。阶段进度按事项计划日期统计。')}
       ${section('milestones','里程碑',add('milestone','新建里程碑',p.id),milestones(s),'设置目标日期后，进行中的项目会在当天提醒。')}
-      ${section('refs','关联资料',add('ref','新建资料',p.id),refs,'可在资料库编辑已有资料，选择所属项目。')}
+      ${section('refs','关联资料',add('ref','新建资料',p.id),references(s.refs),'可在资料库编辑已有资料，选择所属项目。')}
       ${section('tasks','项目事项',defaults,tasks,'还没有项目事项。')}
     </div>`;
   }

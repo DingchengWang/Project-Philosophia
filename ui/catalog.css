@@ -26,6 +26,14 @@
 .catalog-hint,.catalog-body small{font-size:.81rem;line-height:1.58;color:#51685f}
 .catalog-feedback{color:var(--pine);font-size:.81rem;font-weight:550}
 .catalog-feedback:empty{display:none}
+.catalog-filter{display:grid;gap:5px;min-width:0}
+.catalog-filter input{min-height:44px;background:var(--rail)}
+.catalog-filter+.catalog-home:not(:has(>.catalog-chip:not([hidden]))){display:none}
+.catalog-filter+.catalog-home{
+  flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:4px
+}
+.catalog-filter+.catalog-home>.catalog-chip{flex:none}
+.catalog-filter+.catalog-home>.catalog-chip>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .catalog-panel{gap:20px}
 .catalog-section{gap:8px}
 .catalog-section h3{color:var(--deep)}

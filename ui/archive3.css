@@ -5,9 +5,17 @@
 .archive3 :where(.help,.notice){margin:0}
 .archive3-card{gap:9px;padding:16px;border:1px solid var(--edge);border-radius:var(--curve);background:var(--paper)}
 .archive3-card h3{color:var(--deep);font-size:.97rem}
-.archive3-actions{display:flex;flex-wrap:wrap;gap:8px}
-.archive3-actions button{flex:1 1 auto;min-height:44px;max-width:100%}
-.archive3 :is(button,input):focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.archive3-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:3px}
+.archive3-actions button{flex:1 1 7rem;min-height:44px;max-width:100%}
+.archive3-history{list-style:none;margin:0;padding:0;border-block:1px solid var(--line)}
+.archive3-history li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 2px}
+.archive3-history li+li{border-top:1px solid var(--line)}
+.archive3-history small,.archive3-history time{display:block}
+.archive3-history small{font-size:.78rem;line-height:1.5}
+.archive3-history time{font-size:.95rem;font-weight:560;color:var(--deep);font-variant-numeric:tabular-nums;line-height:1.6}
+.archive3-history button{min-height:44px;flex:none}
+.archive3 :is(button,input,select):focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+[id^="archive3-"].sheet-form .sheet-footer button{min-height:44px}
 .archive3 input:is([type=file],[type=month]){min-width:0;min-height:44px;width:100%}
 .archive3 input[type=file]{padding:4px 7px;cursor:pointer;text-overflow:ellipsis}
 .archive3 input[type=file]::file-selector-button{
@@ -16,6 +24,8 @@
 }
 .archive3-stat,.archive3-warn{padding:11px 13px;border-radius:11px;font-size:.86rem;line-height:1.65}
 .archive3-stat{color:var(--deep);background:var(--tint);font-variant-numeric:tabular-nums}
+.archive3-counts{display:flex;flex-wrap:wrap;gap:4px 18px;font-weight:600}
+.archive3-counts+p{border-top:1px solid #20594924;margin-top:7px;padding-top:7px;color:var(--pine)}
 .archive3-range{display:inline-block;max-width:100%}
 .archive3-warn{color:#873d2e;background:#fff0e8;border-inline-start:3px solid var(--red)}
 .archive3-status{color:var(--pine);font-size:.86rem;line-height:1.6}
@@ -44,6 +54,7 @@
 @container device (max-width:420px){
   .archive3,.archive3-list{gap:12px}
   .archive3-card{padding:12px}
+  .archive3-counts{column-gap:12px}
   .archive3-actions button{padding-inline:10px}
   .archive3-table{font-size:.8rem}
   .archive3-table :is(th,td){padding:8px 3px}

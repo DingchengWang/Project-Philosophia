@@ -8,8 +8,50 @@
   const taskKeys = ['project','category','color','mode','originalMark','tag','timeFrom','timeTo','urgency','done','follow'];
   const active = v => v != null && v !== '';
   const norm = v => String(v ?? '').normalize('NFKC').replace(/[\ufe0e\ufe0f]/g,'').toLocaleLowerCase();
+  const terms = q => [...new Set(norm(q).split(/\s+/).filter(Boolean))];
   const tags = row => Array.isArray(row.tags) ? row.tags.filter(tag => typeof tag === 'string') : [];
   const print = fields => fields.filter(active).join(' · ');
+  const location = ({month,line,end}) => ({month,line,end});
+
+  function linkedTasks(ref) {
+    const ids = new Set(ref.tasks || []);
+    for (const item of Object.values(ref.checklist || {})) if (item.task) ids.add(item.task);
+    return ids;
+  }
+
+  // Highlight the displayed text in its original UTF-16 coordinates. Only the
+  // visible fields need a grapheme map, never a complete reference body.
+  let segmenter;
+  function ranges(value,query) {
+    const parts = terms(query);
+    if (!value || !parts.length) return [];
+    const text = norm(value), hits = [];
+    for (const part of parts) {
+      for (let start = text.indexOf(part); start >= 0; start = text.indexOf(part,start+1))
+        hits.push([start,start+part.length]);
+    }
+    if (!hits.length) return [];
+    hits.sort((a,b) => a[0]-b[0]);
+    const result = [];
+    function merge(start,end) {
+      const last = result.at(-1);
+      if (last && start <= last[1]) last[1] = Math.max(last[1],end);
+      else result.push([start,end]);
+    }
+    if (text === value || /^[\x00-\x7f]*$/.test(value)) {
+      for (const [a,b] of hits) merge(a,b);
+    } else {
+      segmenter ??= new Intl.Segmenter('zh',{granularity:'grapheme'});
+      let offset = 0, i = 0;
+      for (const {segment,index} of segmenter.segment(value)) {
+        offset += norm(segment).length;
+        if (hits[i][0] < offset) merge(index,index+segment.length);
+        while (i < hits.length && hits[i][1] <= offset) i++;
+        if (i === hits.length) break;
+      }
+    }
+    return result;
+  }
 
   function filters(input = {}) {
     const o = {...input};
@@ -28,28 +70,36 @@
     return o;
   }
 
-  function excerpt(body,term,offset) {
-    // Compatibility expansion and emoji selectors can change the original
-    // position of a hit. Remap only when the ordinary offset misses.
-    if (offset > 0 && norm(body.slice(offset,offset+term.length)) !== term) {
-      let low = 0, high = body.length;
-      while (low < high) {
-        const mid = low + Math.floor((high-low)/2);
-        if (norm(body.slice(0,mid)).length <= offset) low = mid+1;
-        else high = mid;
-      }
-      offset = Math.max(0,low-1);
+  function originalOffset(body,offset) {
+    let low = 0, high = body.length;
+    while (low < high) {
+      const mid = low + Math.floor((high-low)/2);
+      if (norm(body.slice(0,mid)).length <= offset) low = mid+1;
+      else high = mid;
     }
-    let start = Math.max(0,offset-22);
+    return Math.max(0,low-1);
+  }
+
+  function excerpt(body,{offset=0,term=''}={}) {
+    // Remap even when a second copy happens to occupy the folded offset.
+    const shifted = term && (norm(body.slice(0,offset)).length !== offset ||
+      !norm(body.slice(offset,offset+term.length)).startsWith(term));
+    const pos = shifted ? originalOffset(body,offset) : offset;
+    let start = Math.max(0,pos-22);
     if (start && /[\udc00-\udfff]/.test(body.charAt(start))) start--;
     let end = Math.min(body.length,start+108);
+    // Keep a long pasted phrase intact so the result can highlight the hit.
+    if (end < body.length && term && !norm(body.slice(start,end)).includes(term)) {
+      const stop = shifted ? originalOffset(body,offset+term.length) : pos+term.length;
+      end = Math.min(body.length,stop+22);
+    }
     if (/[\udc00-\udfff]/.test(body.charAt(end))) end--;
     return (start ? '…' : '') + body.slice(start,end).trim() + (end < body.length ? '…' : '');
   }
 
   function search(state, query = '', opts = {}) {
     const o = filters(opts), results = [];
-    const parts = [...new Set(norm(query).trim().split(/\s+/).filter(Boolean))];
+    const parts = terms(query);
     const onlyTasks = taskKeys.some(k => active(o[k])) || (o.dateField && o.dateField !== 'date');
     const wants = kind => (!o.kind || o.kind === kind) && (kind === 'task' || !onlyTasks);
     const range = !!(o.from || o.to);
@@ -58,20 +108,47 @@
     const projects = new Map(state.projects.map(p => [p.id,p.name]));
     const categories = new Map(Object.entries(state.categories || {}).map(([id,v]) => [id,v.name]));
     const legend = state.settings?.legend || {};
-    function collect(kind,id,title,details,body='',extra='') {
-      const meta = print([kinds[kind],...details]);
-      let pos = 0, term = '';
-      if (parts.length) {
-        const head = norm([title,meta,extra].join(' ')), text = norm(body);
-        if (!parts.every(part => head.includes(part) || text.includes(part))) return;
-        term = parts.find(part => text.includes(part)) || '';
-        if (term) pos = text.indexOf(term);
+    function collect(kind,id,title,details,body='',extra='',row,refs) {
+      const months = [...new Set([row?.origin,...(row?.origins || [])].filter(Boolean).map(p => p.month))];
+      if (o.originMonth && !months.includes(o.originMonth)) return;
+      // A source month has no implied day. Local references retain their edit date.
+      if (range && kind === 'ref') {
+        if (months.length ? !months.some(m => (!o.originMonth || m === o.originMonth) &&
+          (!o.from || m >= o.from.slice(0,7)) && (!o.to || m <= o.to.slice(0,7))) :
+          !inRange(row.updated?.slice(0,10))) return;
       }
-      const snippet = excerpt(body,term,pos);
-      results.push({kind,id,title,meta,snippet});
+      const meta = print([kinds[kind],...details,months.length ? '来源 ' + months.join('、') : '']);
+      let match;
+      if (parts.length) {
+        const labels = months.map(m => m.slice(0,4) + '年' + +m.slice(5) + '月');
+        const head = norm([title,meta,extra,...labels].join(' ')), text = norm(body);
+        for (const part of parts) {
+          const offset = text.indexOf(part), inHead = head.includes(part);
+          if (offset < 0) {
+            if (!inHead) return;
+            continue;
+          }
+          // Prefer body-only hits, then the earliest hit in the document.
+          if (!match || (inHead === match.inHead ? offset < match.offset : !inHead))
+            match = {offset,term:part,inHead};
+        }
+      }
+      // Match the whole reference, including checklist text, but never copy
+      // hidden previews into the result returned to a list or its renderer.
+      const snippet = kind === 'ref' && row.hidePreview ? '' : excerpt(body,match);
+      const hit = {kind,id,title,meta,snippet};
+      if (row?.origin) hit.origin = location(row.origin);
+      if (row?.origins?.length) hit.origins = row.origins.map(location);
+      if (refs?.length) hit.refs = refs;
+      results.push(hit);
     }
 
     if (wants('task')) {
+      const linked = new Map();
+      for (const ref of state.refs) for (const id of linkedTasks(ref)) {
+        if (!linked.has(id)) linked.set(id,[]);
+        linked.get(id).push({id:ref.id,title:ref.title || '无标题'});
+      }
       const match = (key,value) => !active(o[key]) ||
         (o[key] === '-' && !o[key + 'Exact'] ? !value : value === o[key]);
       const from = o.timeFrom || '00:00', to = o.timeTo || '23:59';
@@ -94,20 +171,23 @@
         if ((range || (o.dateField && o.dateField !== 'date')) &&
             !dates[o.dateField || 'date']?.some(inRange)) continue;
         const clock = t.end ? (t.start ? t.start + '–' : '至 ') + (t.start && t.end < t.start ? '次日 ' : '') + t.end : t.start;
-        const stamp = completed.source === 'planned' ? '（估算）' : '';
+        const status = completed.source === 'unknown' ? '已完成（完成日未记录）' :
+          '已完成 ' + completed.date + (completed.source === 'planned' ? '（估算）' : '');
         const color = t.color && t.color !== 'none' ? print([colors[t.color],legend[t.color]]) : '';
         const mark = t.originalMark && print([t.originalMark,legend[t.originalMark === '⭕' ? 'circle' : 'cross']]);
         const hours = days.filter(day => o.dateField !== 'workLog' || inRange(day))
           .map(day => day + ' ' + W.span(t.workLog[day]));
         const log = Object.values(t.followLog || {}).map(item => print([item.date,item.note,item.next]));
         const info = [t.date,clock,projects.get(t.project),categories.get(t.category),...tags(t),
-          t.done ? '已完成 ' + completed.date + stamp : '未完成', t.follow ? '待跟进 ' + (t.followDate || '') : '',
+          t.done ? status : '未完成', t.follow ? '待跟进 ' + (t.followDate || '') : '',
           t.due && '截止 ' + t.due.replace('T',' '),color,mark,t.urgency ? '紧急 ' + '!'.repeat(t.urgency) : '',
           t.mode && modes[t.mode],o.dateField === 'workLog' ? hours.slice(0,3).join('，') : ''];
+        const refs = linked.get(t.id);
         const extra = [t.due,t.color,t.mode,t.done ? '✅' : '',t.follow ? '↩' : '',
+          completed.source === 'unknown' ? '完成日期未知' : '',color ? '' : colors.none,t.mode ? '' : modes[''],
           {ai:'√',mix:'√/',manual:'/'}[t.mode],t.urgency ? '❗'.repeat(t.urgency) : '',
-          +t.date.slice(5,7) + '/' + +t.date.slice(8),...hours].join(' ');
-        collect('task',t.id,t.title,info,print([t.note,...log]),extra);
+          +t.date.slice(5,7) + '/' + +t.date.slice(8),...hours,...(refs || []).map(r => '关联资料 ' + r.title)].join(' ');
+        collect('task',t.id,t.title,info,print([t.note,...log]),extra,t,refs);
       }
       // Sorting a derived list keeps saved task order, including ties, intact.
       const order = new Map(state.tasks.map(t => [t.id,t.date + (t.start || '99')]));
@@ -126,19 +206,15 @@
     let taskTitles;
     if (wants('ref')) for (const r of state.refs) {
       const updated = r.updated?.slice(0,10);
-      if (range && !inRange(updated)) continue;
-      const links = new Set(r.tasks || []);
+      const links = linkedTasks(r);
       const items = Object.values(r.checklist || {}).sort((a,b) => a.order-b.order)
-        .map(x => {
-          if (x.task) links.add(x.task);
-          return (x.done ? '已勾选 ' : '待办 ') + x.text;
-        });
+        .map(x => (x.done ? '已勾选 ' : '待办 ') + x.text);
       if (links.size) {
         taskTitles ??= new Map(state.tasks.map(t => [t.id,t.title]));
         for (const id of links) if (taskTitles.has(id)) items.push('关联事项 ' + taskTitles.get(id));
       }
-      collect('ref',r.id,r.title || '无标题',[r.category,projects.get(r.project),...tags(r),updated,
-        r.starred ? '置顶' : '',r.archived ? '已归档' : ''],print([r.body,...items]));
+      collect('ref',r.id,r.title || '无标题',[r.category,projects.get(r.project),...tags(r),updated && '更新 ' + updated,
+        r.starred ? '置顶' : '',r.archived ? '已归档' : ''],print([r.body,...items]),'',r);
     }
     for (const kind of ['daily','weekly']) if (wants(kind)) {
       for (const date of Object.keys(state[kind]).sort().reverse()) {
@@ -146,7 +222,7 @@
         const r = state[kind][date];
         collect(kind,date,date + (kind === 'weekly' ? ' 周记' : ' 每日记录'),
           [r.rating ? '★'.repeat(r.rating) : '',r.extra ? '额外星' : '',r.wake && '起床 ' + r.wake,
-            r.recovery ? '恢复日' : '', r.run ? (r.run === 'yes' ? '已跑步' : '未跑步') : ''],r.note || '');
+            r.recovery ? '恢复日' : '', r.run ? (r.run === 'yes' ? '已跑步' : '未跑步'+(globalThis.PhiRunGap?.days(state,date)?' 第 '+PhiRunGap.days(state,date)+' 天':'')) : ''],r.note || '','',r);
       }
     }
     if (wants('reflection')) for (const [id,r] of Object.entries(state.reflections || {})) {
@@ -155,6 +231,7 @@
       collect('reflection',id,r.label || type,[type,r.start,r.end],print([r.note,r.goals]));
     }
     if (wants('file')) for (const [id,file] of Object.entries(state.files || {})) {
+      if (globalThis.PhiFilesMeta?.sourceOnly?.(state,id)) continue;
       const added = new Date(file.added);
       const day = Number.isFinite(+added) ? [added.getFullYear(),String(added.getMonth()+1).padStart(2,'0'),
         String(added.getDate()).padStart(2,'0')].join('-') : '';
@@ -197,6 +274,7 @@
     function finished(t){
       if(!t.done)return '未完成';
       const c=W.completion(t);
+      if(c.source==='unknown')return '已完成（完成日未记录）';
       return '已完成（'+(c.source==='planned'?'按计划日估算 ':c.source==='timestamp'?'勾选于 ':'')+c.date+'）';
     }
     const follow=t=>t.follow?'待跟进（'+(t.followDate||'日期待定')+'）':'不跟进';
@@ -233,12 +311,13 @@
           after.completedAt='';
         }
         describe('完成状态',finished(before),finished(after));
-      }else if(before.done&&W.completion(before).source==='planned'){
+      }else if(before.done){
+        const source=W.completion(before).source;
         // Moving the only date would silently move the estimate in the statistics.
-        if(has('completedOn')){
+        if(has('completedOn')&&(source==='planned'||source==='unknown')){
           after.completedOn=patch.completedOn;
           describe('完成日期',finished(before),finished(after));
-        }else check(before.date===after.date,'有旧事项仅按计划日估算完成日期。请先补填实际完成日，或取消完成后再改期。');
+        }else if(source==='planned')check(before.date===after.date,'有旧事项仅按计划日估算完成日期。请先补填实际完成日，或取消完成后再改期。');
       }
       if(has('follow')){
         if(patch.follow!==!!before.follow)after.follow=patch.follow;
@@ -252,5 +331,5 @@
     }
     return rows;
   }
-  globalThis.PhiFind3 = Object.freeze({search, plan, filters, kinds:Object.freeze(kinds)});
+  globalThis.PhiFind3 = Object.freeze({search, plan, filters, ranges, kinds:Object.freeze(kinds)});
 })();

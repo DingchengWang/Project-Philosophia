@@ -1,0 +1,7 @@
+.o4-nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;width:100%}
+.o4-nav select{min-width:0;min-height:44px;padding:8px 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--deep);font-size:.9rem}
+.o4-nav [data-o4-month]{flex:1 1 9rem;font-variant-numeric:tabular-nums}
+.o4-nav [data-o4-line]{flex:4 1 7rem}
+@container device (max-width:720px){
+  .o4-nav select{font-size:1rem;padding-inline:7px}
+}

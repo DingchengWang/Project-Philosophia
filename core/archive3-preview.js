@@ -6,7 +6,7 @@
   const lists = {tasks: '事项', projects: '项目', refs: '资料'};
   const maps = {
     daily: '日评', weekly: '周评', series: '重复规则', categories: '分类',
-    templates: '模板', reflections: '回顾', files: '附件', settings: '设置'
+    templates: '模板', reflections: '回顾', sources: '月度原文', files: '附件', settings: '设置'
   };
   const known = new Set(['version', 'rules', ...Object.keys(lists), ...Object.keys(maps)]);
 
@@ -73,6 +73,10 @@
     for (const review of Object.values(state.reflections || {})) {
       include(review.start);
       include(review.end);
+    }
+    for (const source of Object.values(state.sources || {})) {
+      include(source.first);
+      include(source.last);
     }
     if (!first) return '无日期记录';
     // Weeks at the calendar boundaries can start in 1900 or end in 2200.

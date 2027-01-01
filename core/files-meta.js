@@ -115,5 +115,43 @@
     return delete meta.links[kind + ':' + id];
   }
 
-  globalThis.PhiFilesMeta = Object.freeze({validate, check, linked, link, unlink, name, type, limit});
+  // Keep source offsets zero-based for navigation. Only the label displays
+  // one-based line numbers, without reading or copying source text.
+  function origins(state, id) {
+    const rows = [];
+    for (const [month, source] of Object.entries(state.sources || {})) {
+      for (const {file, line, label: assetLabel} of source.assets) {
+        if (file !== id) continue;
+        let section;
+        for (const item of source.sections) {
+          if (item.line <= line && (!section || item.line >= section.line)) section = item;
+        }
+        const label = [month, '第 ' + (line + 1) + ' 行', section?.label, assetLabel].filter(Boolean).join(' · ');
+        rows.push({month, line, label});
+      }
+    }
+    return rows.sort((a, b) => a.month.localeCompare(b.month) || a.line - b.line);
+  }
+
+  // Companion data belongs with the original line. A single ordinary use or
+  // an explicit record link makes the same file visible in the library.
+  function sourceOnly(state, id) {
+    if (Object.keys(state.files?.[id]?.links || {}).length) return false;
+    let matched = false;
+    for (const source of Object.values(state.sources || {})) {
+      for (const asset of source.assets) {
+        if (asset.file !== id) continue;
+        if (asset.role !== 'glyph-data' && asset.role !== 'original') return false;
+        matched = true;
+      }
+    }
+    return matched;
+  }
+
+  function removable(state, id) {
+    if (!state.files || !Object.hasOwn(state.files, id)) return false;
+    return !Object.keys(state.files[id].links).length && !origins(state, id).length;
+  }
+
+  globalThis.PhiFilesMeta = Object.freeze({validate, check, linked, link, unlink, origins, sourceOnly, removable, name, type, limit});
 })();

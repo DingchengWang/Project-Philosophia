@@ -24,7 +24,7 @@
         if (canRead()) {
           try { await PhiVault.refresh({guard: canRead, apply}); }
           catch (error) {
-            if (error.code !== 'LOCKED' && canRead()) onBlocked(error);
+            if (error.code !== 'LOCKED' && error.code !== 'UNAVAILABLE' && canRead()) onBlocked(error);
           }
         }
         // A user may also have begun editing during a clean refresh.
@@ -38,7 +38,7 @@
       return pending;
     }
     if (typeof BroadcastChannel === 'function') {
-      try { channel = new BroadcastChannel('philosophia-phase2-test-1:main'); }
+      try { channel = new BroadcastChannel('philosophia-personal-1:main'); }
       catch (error) {
         if (error.name !== 'SecurityError') throw error;
       }
@@ -53,7 +53,9 @@
     window.addEventListener('pageshow', check);
     window.addEventListener('online', check);
     window.addEventListener('focus', check);
-    const timer = setInterval(() => { if (!document.hidden) check(); }, 5000);
+    // A slow vault must not keep check() pending forever. Only real signals
+    // and explicit requests need a follow-up read while one is in flight.
+    const timer = setInterval(() => { if (!pending && !document.hidden) check(); }, 5000);
     function stop() {
       if (stopped) return;
       stopped = true;

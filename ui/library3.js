@@ -303,7 +303,7 @@
   'use strict';
   const H=globalThis.Phi, {S,I,e,button,iconBtn,idk,key,options}=H;
   const pageSize=48;
-  const defaults=()=>({category:null,archived:false,tag:'',project:'',query:'',sort:'updated',pinned:false,unfinished:false});
+  const defaults=()=>({category:null,archived:false,tag:'',project:'',month:'',query:'',sort:'updated',pinned:false,unfinished:false});
   let filters=defaults(), limit=pageSize, expanded=false;
 
   function resetBrowse(){
@@ -311,10 +311,12 @@
     limit=pageSize;
     expanded=false;
   }
-  function filterCategory(category=null,archived=false){
-    const sort=filters.sort;
+  function filterCategory(category=null,archived=false,record){
+    const {sort,month}=filters;
     resetBrowse();
     filters.sort=sort;
+    // Keep the source month on rename or edit, but allow a new note to appear.
+    if(month&&(!record||PhiLibrary3.months(record).includes(month)))filters.month=month;
     filters.category=category;
     filters.archived=!!archived;
     if(S.view==='library')H.render();
@@ -329,20 +331,29 @@
     return activeCategory()??'';
   }
   function isFiltered(){
-    return activeCategory()!==null||filters.query||filters.project||filters.tag||filters.pinned||filters.unfinished;
+    return activeCategory()!==null||filters.query||filters.project||filters.tag||filters.month||filters.pinned||filters.unfinished;
   }
   function filterLabel(){
-    const n=[activeCategory()!==null,filters.project,filters.tag,filters.pinned,filters.unfinished].filter(Boolean).length;
+    const n=[activeCategory()!==null,filters.project,filters.tag,filters.month,filters.pinned,filters.unfinished].filter(Boolean).length;
     return n?'筛选 '+n:'筛选';
   }
 
+  function sourceMonths(months,selected=filters.month){
+    return months.length?`<span class="lb3-months">来源 ${months.map(m=>`<span${m===selected?' class="lb3-selected-month"':''}>${e(H.currentMonth(m))}</span>`).join(' ')}</span>`:'';
+  }
+  // Bound repeated labels in the grid; the reader and editor keep the full text.
+  function preview(text,max){
+    return text.length>max?text.slice(0,max).replace(/[\uD800-\uDBFF]$/,'')+'…':text;
+  }
   function card(r,projects,taskIds){
-    const {total,done}=PhiLibrary3.counts(r), title=r.title||'无标题';
+    const {total,done}=PhiLibrary3.counts(r), title=preview(r.title||'无标题',160);
+    const months=PhiLibrary3.months(r);
+    const label=months.length?title+' · 来源 '+months.map(H.currentMonth).join('、'):title;
     const attrs=idk(r.id), tags=r.tags||[], project=projects.get(r.project);
     const tasks=new Set(r.tasks||[]);
     for(const item of Object.values(r.checklist||{}))if(item.task)tasks.add(item.task);
     const available=[...tasks].filter(id=>taskIds.has(id)).length;
-    const summary=(r.body||'').trim().slice(0,220).replace(/[\uD800-\uDBFF]$/,'').replace(/\s+/g,' ');
+    const summary=r.hidePreview?'':preview((r.body||'').trim(),220).replace(/\s+/g,' ');
     const progress=total?`<span class="lb3-progress"><progress value="${done}" max="${total}" aria-label="清单进度"></progress>清单 ${done}/${total}</span>`:'';
     const context=[
       r.project?`<span>${I('projects',14)}<span class="lb3-brief">${e(project||'项目已移除')}</span></span>`:'',
@@ -351,14 +362,15 @@
     ].join('');
     return `<article class="lb3-card">
       <div class="lb3-top"><span>${I('folder',15)}<span class="lb3-brief">${e(r.category||'未分类')}</span></span>
-        ${iconBtn('library3-pin','pin',(r.starred?'取消置顶':'置顶')+'「'+title+'」',attrs+` aria-pressed="${!!r.starred}"`)}
-        ${iconBtn('library3-edit','edit','编辑「'+title+'」',attrs)}
+        ${iconBtn('library3-pin','pin',(r.starred?'取消置顶':'置顶')+'「'+label+'」',attrs+` aria-pressed="${!!r.starred}"`)}
+        ${iconBtn('library3-edit','edit','编辑「'+label+'」',attrs)}
       </div>
       ${button('library3-open',`<strong>${e(title)}</strong>
+        ${sourceMonths(months)}
         ${summary?`<span class="lb3-excerpt">${e(summary)}</span>`:''}
         ${context?`<span class="lb3-context">${context}</span>`:''}
         ${tags.length?`<span class="lb3-tags">${tags.slice(0,3).map(tag=>`<span>#${e(tag)}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}
-        <span class="lb3-foot">${progress}${r.updated?`<time>${e(r.updated.slice(0,10))}</time>`:''}</span>`,title,'lb3-open',attrs)}
+        <span class="lb3-foot">${progress}${r.updated?`<time datetime="${e(r.updated.slice(0,10))}">更新于 ${e(r.updated.slice(0,10))}</time>`:''}</span>`,label,'lb3-open',attrs)}
     </article>`;
   }
 
@@ -379,6 +391,7 @@
 
   const field=name=>` data-p3="library3" data-lb3-filter="${name}"`;
   const select=(name,label,choices)=>`<select aria-label="${label}"${field(name)}>${options(choices,filters[name])}</select>`;
+  const sourceEntry=()=>H.modules.origin4?.entry(filters.month||undefined)||'';
   function rename(){
     if(filters.category===null||!S.data.refs.some(r=>(r.category||'')===filters.category))return '';
     return iconBtn('library3-rename','edit','重命名分类「'+(currentCategory()||'未分类')+'」',
@@ -387,21 +400,26 @@
   const toggle=(name,label,icon)=>button('library3-b-'+name,I(icon,16)+label,'','lb3-toggle',` aria-pressed="${filters[name]}"`);
   function view(){
     const {refs,projects}=S.data;
-    const categories=new Set(), tags=new Map();
+    const categories=new Set(), tags=new Map(), months=new Set();
     let archived=0;
     for(const r of refs){
       categories.add(r.category||'');
+      for(const month of PhiLibrary3.months(r))months.add(month);
       if(r.archived)archived++;
       for(const tag of r.tags||[])tags.set(tag.trim().normalize('NFKC').toLowerCase(),tag);
     }
     const category=activeCategory();
+    if(filters.month&&!months.has(filters.month))filters.month='';
     if(filters.tag)tags.set(filters.tag.trim().normalize('NFKC').toLowerCase(),filters.tag);
     const projectChoices=projects.map(p=>[p.id,p.name||'未命名项目']);
     if(filters.project&&!projects.some(p=>p.id===filters.project))projectChoices.push([filters.project,'项目已移除']);
     const collator=new Intl.Collator('zh-CN',{numeric:true});
     const sorted=values=>[...values].sort(collator.compare);
     const cats=sorted(categories).map(c=>[c,c||'未分类']);
-    const actions=button('library3-files-home',I('folder',17)+'附件','','secondary')+button('library3-new',I('plus',17)+'新建资料','','primary');
+    const monthChoices=[...months].sort().reverse().map(m=>[m,H.currentMonth(m)]);
+    const entry=sourceEntry();
+    const actions=(entry?`<span class="lb3-source-entry">${entry}</span>`:'')+
+      button('library3-files-home',I('folder',17)+'附件','','secondary')+button('library3-new',I('plus',17)+'新建资料','','primary');
     return `<section class="wide-page lb3-browser${expanded?' lb3-expanded':''}">
       ${H.head('资料库','',`<div class="hstack">${actions}</div>`)}
       <div class="lb3-tools">
@@ -410,10 +428,11 @@
         ${button('library3-b-filters',I('filter',16)+'<span>'+filterLabel()+'</span>','','lb3-disclosure secondary',` aria-controls="lb3-toggles lb3-selects" aria-expanded="${expanded}"`)}
         <div class="lb3-toggles" id="lb3-toggles">${toggle('pinned','仅置顶','pin')}${toggle('unfinished','清单未完成','list')}</div>
       </div>
-      <div class="lb3-selects" id="lb3-selects">
+      <div class="lb3-selects${months.size?' lb3-with-month':''}" id="lb3-selects">
         <div class="lb3-category"><select aria-label="分类"${field('category')}><option value=""${category===null?' selected':''}>全部分类</option>${options(cats,category)}</select><span class="lb3-rename">${rename()}</span></div>
         ${select('tag','标签',[['','全部标签'],...sorted(tags.values()).map(t=>[t,t])])}
         ${select('project','项目',[['','全部项目'],...projectChoices])}
+        ${months.size?select('month','来源月份',[['','全部来源月份'],...monthChoices]):''}
         ${select('sort','排序',[['updated','最近更新'],['title','按标题排序']])}
       </div>
       <div class="lb3-results">${results()}</div>
@@ -436,6 +455,10 @@
     filters[name]=value;
     limit=pageSize;
     if(name==='category')root.querySelector('.lb3-rename').innerHTML=rename();
+    if(name==='month'){
+      const entry=root.querySelector('.lb3-source-entry');
+      if(entry)entry.innerHTML=sourceEntry();
+    }
     refresh(root);
     return true;
   }
@@ -483,7 +506,7 @@
   function onNav(view){
     if(view!=='library')resetBrowse();
   }
-  Object.assign(H.modules.library3??={}, {view,browseAction,browseEvent,resetBrowse,filterCategory,currentCategory,onNav});
+  Object.assign(H.modules.library3??={}, {view,browseAction,browseEvent,resetBrowse,filterCategory,currentCategory,sourceMonths,currentMonth:()=>filters.month,onNav});
 })();
 
 // ---- Library reader ----
@@ -511,7 +534,25 @@
   }
 
   function context(r) {
-    return [r.category || '未分类', r.archived && '已归档', r.updated && '更新于 ' + r.updated.slice(0,10)].filter(Boolean).join(' · ');
+    const months = PhiLibrary3.months(r);
+    const source = months.length === 1 ? '来源 ' + H.currentMonth(months[0]) : '';
+    return [source, r.category || '未分类', r.archived && '已归档', r.updated && '更新于 ' + r.updated.slice(0,10)].filter(Boolean).join(' · ');
+  }
+
+  function sourceLinks(r, month) {
+    const months = PhiLibrary3.months(r);
+    if (!months.length) return '';
+    const viewer = H.modules.origin4;
+    const locations = PhiLibrary3.origins(r);
+    const monthly = months.length > 1 && viewer ? months.map(m => {
+      const origins = locations.filter(place => place.month === m);
+      const link = viewer.link({origins}, H.currentMonth(m));
+      return `<span${m === month ? ' class="lb3-selected-month"' : ''}>${link}</span>`;
+    }).join('') : '';
+    const all = viewer?.link(PhiLibrary3.preferSource(r, month), monthly ? '全部原文' : '查看原文') || '';
+    return `<div class="l3r-origins" role="group" aria-label="资料来源">
+      ${monthly ? `<div class="l3r-month-links">${monthly}</div>` : L.sourceMonths(months, month)}${all}
+    </div>`;
   }
   function footer(r) {
     return iconBtn('delete-ref','trash','删除资料',idk(r.id),'destructive') +
@@ -545,16 +586,19 @@
     };
   }
 
-  function read(id) {
+  function read(id, month = L.currentMonth()) {
     const r = H.find('refs',id);
     if (!r) return H.toast('找不到这份资料。');
     const a = r.body?.trim() ? article(r.body) : null;
+    const sources = sourceLinks(r, month);
+    const top = a && (r.body.length > 1600 || /^(?:[^\n]*\n){24}/.test(r.body))
+      ? button('library3-r-jump', I('up',14) + '返回资料开头', '', 'text-button l3r-back-top', key('pos','top')) : '';
     const tags = r.tags?.length ? '<div class="l3r-tags">' + r.tags.map(t => '<span>' + e(t) + '</span>').join('') + '</div>' : '';
     H.sheet('ref-read', r.title || '无标题', `<div class="l3r-root"${idk(id)}>
-      ${a?.tools || ''}${tags}${links(r)}
+      ${a?.tools || ''}${sources}${tags}${links(r)}
       <div class="l3r-files">${H.modules.files?.buttons('refs',id) || ''}</div>
       <div class="l3r-checks">${L.checklist(r)}</div>
-      ${a?.html || '<p class="l3r-empty">尚无正文</p>'}
+      ${a?.html || '<p class="l3r-empty">尚无正文</p>'}${top}
     </div>`, {cls:'library3-reader',context:context(r),footer:footer(r)});
     const input = $('#l3r-search');
     if (input) watchReadingWidth(input.closest('.l3r-root'));
@@ -689,7 +733,7 @@
         menu(root,false);
         if (b.dataset.pos === 'top') {
           root.closest('.sheet-body').scrollTop = 0;
-          $('.l3r-menu',root).focus({preventScroll:true});
+          ($('.l3r-menu',root) || root.closest('.sheet')).focus({preventScroll:true});
           return;
         }
         const heading = document.getElementById('l3r-section-' + b.dataset.pos);
@@ -803,6 +847,7 @@
       ${H.area('正文','body','','placeholder="输入纯文本。行首用 # 加空格标记标题，便于按章节阅读。"',9)}
       ${H.area('标签（用逗号或换行分隔）','tags','','placeholder="可选"',1)}
       ${H.check('置顶这份资料','starred',r.starred)}
+      ${H.check('在资料库和搜索结果中隐藏正文预览','hidePreview',r.hidePreview)}
       ${L.editChecklist()}
       ${linkFields()}`,{form:formId,cls:'library3-edit',data:'data-p3="library3"',focus:'[name=title]'});
     const el=$('#'+formId),fields=el.elements;
@@ -920,6 +965,7 @@
     let checklist;
     try{checklist=L.collectChecklist(el,r);}catch(err){return H.formError(err.message);}
     const props={title,body:plain(r.body,f.body.value),starred:f.starred.checked,updated:PhiLibrary3.updated()};
+    if(f.hidePreview && (f.hidePreview.checked || Object.hasOwn(r,'hidePreview')))props.hidePreview=f.hidePreview.checked;
     if(!unclassified)props.category=category;
     const tags=f.tags.value===tagText(r).replace(/\r\n?/g,'\n')?(r.tags||[]):PhiLibrary3.tags(f.tags.value);
     const tasks=pickers.get(el).links;
@@ -931,7 +977,7 @@
       if(id)Object.assign(data.refs.find(row=>row.id===id),props);
       else data.refs.push({...props,id:H.uidLabel('refs')});
     });
-    if(saved&&S.view==='library')L.filterCategory(category,!!r.archived);
+    if(saved&&S.view==='library')L.filterCategory(category,!!r.archived,r);
     return saved;
   }
   Object.assign(L,{form,submitEditor,captureEditor,reopenEditor,restoredEditor,editorAction,editorEvent});

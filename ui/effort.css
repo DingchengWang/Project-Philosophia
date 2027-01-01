@@ -20,6 +20,8 @@ details.effort-editor .help{margin-top:0}
 .effort-picks .tag-button{font-variant-numeric:tabular-nums;padding-inline:3px;min-height:36px}
 .effort-picks [aria-pressed=true]{color:white;background:var(--pine)}
 .effort-editor [data-act=effort-add]{margin:5px 0}
+#review-form .review-run{min-width:0}
+#review-run-gap:not(:empty){display:inline-block;max-width:100%;margin-top:7px;border-radius:8px;padding:4px 9px;background:var(--tint);color:var(--deep);font-size:.88rem;font-weight:600;font-variant-numeric:tabular-nums}
 @container effort (max-width:17.5rem){
   [data-effort-row]{grid-template-columns:minmax(0,1fr) 36px}
   [data-effort-row] .field:first-child{grid-column:1/-1}

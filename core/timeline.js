@@ -114,6 +114,13 @@
     const days = [D.add(from, -1), from, D.add(from, 1)];
     const monday = D.monday(from);
     for (let i = 1; i <= 4; i++) days.push(D.add(monday, i * 7));
+    // A short phase can begin and end between two Monday samples.
+    const horizon = days.at(-1);
+    for (const lane of [...labels, ...counters]) {
+      for (const row of rows(rules, lane)) {
+        if (row.from > from && row.from < horizon) days.push(row.from);
+      }
+    }
     if (until) days.push(until, D.add(until, 1));
     return [...new Set(days.filter(visible))].sort();
   }

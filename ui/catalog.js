@@ -25,6 +25,9 @@
   const projectName = row => row.name?.trim() ? row.name : '未命名项目';
   const value = (form, key) => form.elements.namedItem(key)?.value || '';
   const presets = source => C.presets(source, S.data);
+  const sourceTask = form => form.dataset.id && S.data.tasks.find(t => t.id === form.dataset.id);
+  const imported = t => !!(t?.origin || t?.origins);
+  const importedHint = '导入事项的名称、备注和历史记录不会自动存入模板。已暂停或归档的原项目也会略过。';
   const nameAttrs = 'maxlength="80" autocomplete="off"';
   const colorOptions = () => Object.keys(H.colorNames).map(k => [k, H.legendName(k)]);
   const modeOptions = () => ['ai', 'mix', 'manual'].map(k => [k, H.modes[k].join(' ')]);
@@ -81,12 +84,42 @@
   }
   const feedbackLine = slot => `<small class="catalog-feedback" data-catalog-status="${slot}" role="status"></small>`;
   const presetControls = (t = {}) => `<div data-p3="catalog" data-catalog-defaults aria-live="polite">${defaultsPreview(t)}</div>${feedbackLine('defaults')}`;
+  // The filter is a view control. Enter must not save the enclosing task,
+  // and a query must not enter its draft or mark the editor as changed.
+  function templateFilter(rows) {
+    if (rows.length < 8) return '';
+    return `<div class="catalog-filter" data-p3="catalog">
+      <input type="search" form="" name="catalogFilter" autocomplete="off" spellcheck="false" maxlength="160"
+        aria-label="查找模板" placeholder="搜模板名、分类或项目">
+      <small class="catalog-feedback" data-catalog-count role="status"></small></div>`;
+  }
+  const templateItems = rows => [['', '选择模板'], ...rows.map(([id, row]) => [id, (row.favorite ? '★ ' : '') + row.name])];
+  function filterTemplates(el) {
+    const pane = el.closest('[data-catalog-choices]');
+    const query = el.value.normalize('NFKC').trim().toLowerCase();
+    const rows = templates().filter(([, row]) => {
+      if (!query) return true;
+      const p = row.project && project(row.project);
+      return [row.name, category(row.category)?.name, p && projectName(p)].some(
+        name => name && name.normalize('NFKC').toLowerCase().includes(query));
+    });
+    const ids = new Set(rows.map(([id]) => id));
+    for (const b of H.$$('[data-act="catalog-pick"], [data-act="catalog-apply"][data-id]', pane)) {
+      (b.closest('.catalog-row') || b).hidden = !ids.has(b.dataset.id);
+    }
+    const select = $('[name="catalogSource"]', pane);
+    if (select) {
+      select.innerHTML = H.options(templateItems(rows), select.value);
+      select.disabled = !rows.length;
+      refresh(select.form);
+    }
+    $('[data-catalog-count]', pane).textContent = !query ? '' : rows.length ? '找到 ' + rows.length + ' 个模板' : '没有匹配的模板';
+  }
   function templateOptions(rows) {
     if (!rows.length) return '';
     const common = rows.filter(([, row]) => row.favorite);
     const quick = common.length ? `<div class="catalog-home">${common.map(([id, row]) => shortcut(id, row, 'catalog-apply')).join('')}</div>` : '';
-    return `${quick}<div class="catalog-options">${select('套用已有模板', 'catalogSource',
-      [['', '选择模板'], ...rows.map(([id, row]) => [id, (row.favorite ? '★ ' : '') + row.name])])}
+    return `${templateFilter(rows)}${quick}<div class="catalog-options">${select('套用已有模板', 'catalogSource', templateItems(rows))}
       ${button('catalog-apply', '套用', '', 'subtle', ' data-catalog-selected disabled')}</div>
       <div class="catalog-hint" data-catalog-preview aria-live="polite" hidden></div>`;
   }
@@ -113,7 +146,7 @@
           </div>
           <div class="catalog-checks">${check('设为常用', 'catalogFavorite', true)}
             ${check('含事项名称', 'catalogTitle', false)}${check('含备注', 'catalogNote', false)}</div>
-          <p class="catalog-hint">保存分类、项目、时段、优先色、紧急程度和执行方式。套用时保留已写的名称和备注。</p>
+          <p class="catalog-hint">${imported(t) ? importedHint : '保存分类、项目、时段、优先色、紧急程度和执行方式。'}套用时保留已写的名称和备注。</p>
         </div>
       </details>
     </div>`;
@@ -140,6 +173,7 @@
   }
   function event(ev) {
     const el = ev.target;
+    if (el.name === 'catalogFilter' && ev.type === 'input') return filterTemplates(el);
     if (['category', 'project', 'catalogSource'].includes(el.name)) {
       for (const line of H.$$('[data-catalog-status]', el.form)) line.textContent = '';
       refresh(el.form);
@@ -147,7 +181,7 @@
   }
   function read(form, vals) {
     const current = value(form, 'category');
-    const old = form.dataset.id && S.data.tasks.find(t => t.id === form.dataset.id);
+    const old = sourceTask(form);
     if (current || old?.category) vals.category = current;
     return true;
   }
@@ -227,6 +261,8 @@
     const row = {name};
     if (isTemplate) {
       const props = readDefaults(form);
+      const old = sourceTask(form);
+      if (props.project && imported(old) && props.project === old.project && !presets(old).project) delete props.project;
       if (form.elements.catalogTitle.checked) props.title = value(form, 'title');
       if (form.elements.catalogNote.checked) props.note = value(form, 'note');
       Object.assign(row, presets(props), {favorite: form.elements.catalogFavorite.checked});
@@ -241,6 +277,7 @@
     const warning = $('.error', form);
     if (warning) warning.hidden = true;
     if (isTemplate) {
+      form.elements.catalogTitle.checked = form.elements.catalogNote.checked = false;
       const rows = templates();
       $('[data-catalog-choices]', form).innerHTML = templateOptions(rows);
       $('[data-catalog-tools] summary', form).textContent = '我的模板 · ' + rows.length;
@@ -282,9 +319,10 @@
         '编辑项目默认值「' + projectName(p) + '」，' + detail, 'catalog-project', idk(p.id))}</div>`;
     }).join('');
     H.sheet('catalog', '分类与模板', `<div class="catalog-panel">
-      <section class="catalog-section">
+      <section class="catalog-section" data-catalog-choices>
         ${heading('事项模板', 'catalog-new-template', '新建模板')}
         <p class="catalog-hint">点名称新建事项。点星标后，可在今日页直接选用。</p>
+        ${templateFilter(ts)}
         <div class="catalog-list">${ts.map(([id, x]) => row('template', id, x)).join('')}</div>
       </section>
       <section class="catalog-section">
@@ -313,13 +351,14 @@
 
   const labels = {project: '项目默认值', category: '分类', template: '模板'};
   const lookup = {project, category, template};
-  function editor(kind, id = '', initial = {}) {
+  function editor(kind, id = '', initial = {}, fromImport = false) {
     const row = id ? lookup[kind](id) : initial;
     if (!row) return H.toast('记录已移除，请重新打开。');
     const isProject = kind === 'project', named = kind === 'template';
     const label = labels[kind], title = isProject ? label : (id ? '编辑' : '新建') + label;
     const x = named ? row : row.defaults || {};
     const body = `<div class="catalog-stack" data-p3="catalog">
+      ${fromImport ? `<p class="catalog-hint">${importedHint}</p>` : ''}
       ${isProject ? '' : input(label + '名称', 'name', row.name, 'text', nameAttrs + ' required')}
       ${named ? `<div class="catalog-checks">${check('设为常用，显示在今日页', 'favorite', !!row.favorite)}</div>
         ${area('事项名称（可留空）', 'title', row.title, 'maxlength="4096" placeholder="留空后每次自由填写"', 2)}` : ''}
@@ -338,7 +377,7 @@
   function fromTask(id) {
     const task = S.data.tasks.find(t => t.id === id);
     if (!task) return H.toast('这条事项已移除。');
-    editor('template', '', C.fromTask(task, S.data));
+    editor('template', '', C.fromTask(task, S.data), imported(task));
   }
 
   function submit(form) {
@@ -432,8 +471,14 @@
       case 'catalog-favorite': {
         const row = template(id);
         if (!row) return;
+        const query = $('#overlay [name="catalogFilter"]')?.value;
         if (H.change(row.favorite ? '已取消常用' : '已设为常用', d => { d.templates[id].favorite = !row.favorite; })) {
           open();
+          const filter = $('#overlay [name="catalogFilter"]');
+          if (query && filter) {
+            filter.value = query;
+            filterTemplates(filter);
+          }
           const next = H.$$('[data-act="catalog-favorite"]').find(el => el.dataset.id === id);
           next?.focus();
         }

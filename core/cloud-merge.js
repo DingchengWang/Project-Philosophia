@@ -20,6 +20,7 @@
     const [section, key, field] = path;
     if (path.length === 2) {
       if (section === 'tasks') return taskGroups;
+      if (section === 'daily') return [['run', 'runGap']];
       if (section === 'series') return [schedule];
       if (section === 'templates' || (section === 'settings' && key === 'quickTemplate')) return [['start', 'end']];
     }
@@ -62,6 +63,13 @@
   function equal(a, b) {
     if (a === b) return true;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    // PhiSchema has already ruled out sparse arrays and extra properties.
+    // Large source lines and style runs need no temporary key arrays.
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!equal(a[i], b[i])) return false;
+      return true;
+    }
     const fields = Object.keys(a);
     return fields.length === Object.keys(b).length && fields.every(k => Object.hasOwn(b, k) && equal(a[k], b[k]));
   }
@@ -142,8 +150,12 @@
 
   function merge(base, local, remote, choices = {}, disputedPaths = []) {
     const {validate} = globalThis.PhiSchema;
-    const states = [base, local, remote];
+    const originals = [base, local, remote];
+    let states = originals;
     for (const state of states) validate(state);
+    if (states.some(state => state.settings.sample !== base.settings.sample)) {
+      throw new Error('正式日程与示例日程不能合并。');
+    }
     const conflicts = [];
     // A newer head can revert a disputed value to the ancestor. Re-read each
     // disputed path instead of treating that reversion as an untouched side.
@@ -170,6 +182,51 @@
     function compare(path, b, l, r) {
       return tracked(path) && !equal(l, r) ? divergent : simple(b, l, r);
     }
+    // Only the safe projection leaves this module in the conflict list. The
+    // selected value below still comes from the original, validated snapshot.
+    const snapshotPath = ['version', 'snapshot'];
+    function clash(path, b, l, r, description = label(path)) {
+      const id = JSON.stringify(path);
+      const choice = choices && Object.getOwnPropertyDescriptor(choices, id)?.value;
+      if (choice === 'remote') return r;
+      function display(value) {
+        if (value == null) return null;
+        if (path === snapshotPath) return {事项: value.tasks.length, 项目: value.projects.length, 资料: value.refs.length,
+          附件: Object.keys(value.files || {}).length};
+        if (path[0] === 'daily' && path[2] === 'run' && path.length === 3) {
+          if (value.run === 'yes') return '已跑步';
+          if (value.run === 'no') return value.runGap ? '连续 ' + value.runGap + ' 天未跑步' : '未跑步';
+          return '未记录';
+        }
+        if ((path[2] === 'origin' && ['tasks', 'refs', 'daily', 'weekly'].includes(path[0])) ||
+            (path[0] === 'refs' && path[2] === 'origins')) {
+          const range = ({month, line, end}) => month + ' · 第 ' + (line + 1 === end ? end : (line + 1) + '–' + end) + ' 行';
+          return Array.isArray(value) ? value.map(range) : range(value);
+        }
+        if (path[0] === 'files') {
+          if (path.length === 2) return {name: value.name, size: value.size, linkCount: Object.keys(value.links).length};
+          if (path.length !== 3 || !['name', 'type', 'added'].includes(path[2])) return '附件信息有变动';
+        }
+        return value;
+      }
+      if (choice !== 'local') conflicts.push({id, path, label: description,
+        base: display(b), local: display(l), remote: display(r),
+        baseMissing: b === undefined, localMissing: l === undefined, remoteMissing: r === undefined});
+      return l;
+    }
+    function snapshotChoice() {
+      conflicts.length = 0;
+      const [b, l, r] = originals;
+      const chosen = equal(l, r) ? l :
+        clash(snapshotPath, b, l, r, '无法合并这两份资料，请选择完整保留哪一版');
+      return {data: structuredClone(chosen), conflicts};
+    }
+    if (forced(snapshotPath)) return snapshotChoice();
+    if (states.some(state => state.sources)) {
+      states = globalThis.PhiMergeSources.prepare(states, {equal, sameFile, clash, forced});
+      if (!states) return snapshotChoice();
+      [base, local, remote] = states;
+    }
     // A one-sided change needs no reconstruction. Keep the validated
     // snapshot's exact key order as well as all unknown data.
     const complete = disputed.size ? divergent : simple(base, local, remote);
@@ -185,35 +242,6 @@
         remember(['categories', id]);
       }
     }
-    // Only the safe projection leaves this module in the conflict list. The
-    // selected value below still comes from the original, validated snapshot.
-    const snapshotPath = ['version', 'snapshot'];
-    function clash(path, b, l, r, description = label(path)) {
-      const id = JSON.stringify(path);
-      const choice = choices && Object.getOwnPropertyDescriptor(choices, id)?.value;
-      if (choice === 'remote') return r;
-      function display(value) {
-        if (value == null) return null;
-        if (path === snapshotPath) return {事项: value.tasks.length, 项目: value.projects.length, 资料: value.refs.length,
-          附件: Object.keys(value.files || {}).length};
-        if (path[0] === 'files') {
-          if (path.length === 2) return {name: value.name, size: value.size, linkCount: Object.keys(value.links).length};
-          if (path.length !== 3 || !['name', 'type', 'added'].includes(path[2])) return '附件信息有变动';
-        }
-        return value;
-      }
-      if (choice !== 'local') conflicts.push({id, path, label: description,
-        base: display(b), local: display(l), remote: display(r),
-        baseMissing: b === undefined, localMissing: l === undefined, remoteMissing: r === undefined});
-      return l;
-    }
-    function snapshotChoice() {
-      conflicts.length = 0;
-      const chosen = equal(local, remote) ? local :
-        clash(snapshotPath, base, local, remote, '无法合并这两份资料，请选择完整保留哪一版');
-      return {data: structuredClone(chosen), conflicts};
-    }
-    if (forced(snapshotPath)) return snapshotChoice();
     function atomic(path, b, l, r) {
       const result = compare(path, b, l, r);
       return result === divergent ? clash(path, b, l, r) : result;
@@ -341,6 +369,16 @@
         return clash(path, b, l, r);
       }
       if (section === 'refs' && name === 'updated' && path.length === 3) return latestUpdate(l, r);
+      if (section === 'refs' && name === 'tasks' && path.length === 3 && Array.isArray(l) && Array.isArray(r)) {
+        // Keep the existing order. Concurrent appends contribute each new
+        // link once, independent of which device submitted the merge.
+        const prior = b || [];
+        if (prior.every((id, i) => l[i] === id && r[i] === id)) {
+          const extra = new Set([...l.slice(prior.length), ...r.slice(prior.length)]);
+          for (const id of prior) extra.delete(id);
+          return [...prior, ...[...extra].sort()];
+        }
+      }
       if (section === 'rules' && path.length === 2) {
         if (['term', 'project', 'phase'].includes(key)) return series(path, b, l, r);
         if (key === 'counts') return b.map((rows, i) => series([...path, String(i)], rows, l[i], r[i]));
@@ -389,12 +427,18 @@
       const out = {};
       const fields = keys(b, l, r);
       if (!path.length) for (const kind of collections) fields.delete(kind);
+      if (path.length === 2 && ['tasks', 'refs', 'daily', 'weekly'].includes(section) &&
+          (fields.has('origin') || (section === 'refs' && fields.has('origins')))) {
+        fields.delete('origin');
+        if (section === 'refs') fields.delete('origins');
+        Object.assign(out, globalThis.PhiMergeProvenance.merge(path, b, l, r, {equal, clash, forced}));
+      }
       for (const group of groups) {
         for (const k of group) fields.delete(k);
         const [before, left, right] = [b, l, r].map(row => pick(row, group));
         const p = [...path, group[0]];
         let chosen = compare(p, before, left, right);
-        if (chosen === divergent && (task || (template && b))) {
+        if (chosen === divergent && (task || section === 'daily' || (template && b))) {
           // Editing a sparse legacy row in the full form also writes defaults.
           const value = (row, k) => before[k] === undefined ? row[k] ?? defaults[k] : row[k];
           const equivalent = (a, z) => group.every(k => value(a, k) === value(z, k));

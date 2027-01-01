@@ -19,20 +19,35 @@
     if (!ok) throw new Error(message);
   }
 
+  // A historic plan, deadline and follow-up can be rescheduled independently.
+  // Never suppress a date beyond the source month or one due on the day itself.
+  function isHistorical(t, day, field) {
+    if (!t.origin) return false;
+    if (field === 'followDate') {
+      if (t.followLog && Object.keys(t.followLog).length) return false;
+      if (!t.followDate) return !!t.follow;
+    }
+    const value = t[field]?.slice(0, 10);
+    return !!value && value < day && value.slice(0, 7) <= t.origin.month;
+  }
+
   // A deadline is stored as local YYYY-MM-DDTHH:mm. Compare its calendar
   // date without shifting time zones or excluding the rest of today.
-  const deadline = (t, day) => !t.done && t.due && t.due.slice(0, 10) <= day;
-  const past = (t, day) => !t.done && t.date && t.date < day;
+  const deadline = (t, day) => !t.done && t.due && t.due.slice(0, 10) <= day && !isHistorical(t, day, 'due');
+  const past = (t, day) => !t.done && t.date && t.date < day && !isHistorical(t, day, 'date');
 
   function groups(state, day = D.today()) {
     check(date(day), '请选择有效的查看日期。');
-    const result = {late: [], today: [], upcoming: [], undated: [], deadlines: [], past: []};
+    const result = {late: [], today: [], upcoming: [], undated: [], deadlines: [], past: [], imported: []};
     for (const t of state.tasks) {
       // Finishing a task and ending its follow-up are separate decisions.
-      if (t.follow) {
+      if (t.follow && !isHistorical(t, day, 'followDate')) {
         const key = !t.followDate ? 'undated' :
           t.followDate < day ? 'late' : t.followDate === day ? 'today' : 'upcoming';
         result[key].push(t);
+      } else if (t.follow || (!t.done && isHistorical(t, day, 'date') &&
+          (!t.due || isHistorical(t, day, 'due')))) {
+        result.imported.push(t);
       }
       if (deadline(t, day)) result.deadlines.push(t);
       if (past(t, day)) result.past.push(t);
@@ -42,6 +57,7 @@
     }
     result.deadlines.sort((a, b) => compare(a.due, b.due) || planned(a, b));
     result.past.sort(planned);
+    result.imported.sort((a, b) => Number(!!b.follow) - Number(!!a.follow) || planned(b, a));
     return result;
   }
 
@@ -61,7 +77,8 @@
   }
 
   function due(state, day = D.today()) {
-    return matching(state, day, t => t.follow && t.followDate && t.followDate <= day).sort(byFollow);
+    return matching(state, day, t => t.follow && t.followDate && t.followDate <= day &&
+      !isHistorical(t, day, 'followDate')).sort(byFollow);
   }
 
   function reminders(state, day = D.today()) {
@@ -122,5 +139,5 @@
     return t;
   }
 
-  globalThis.PhiFollow3 = Object.freeze({groups, counts, due, reminders, history, apply, validate});
+  globalThis.PhiFollow3 = Object.freeze({groups, counts, due, reminders, history, apply, validate, isHistorical});
 })();

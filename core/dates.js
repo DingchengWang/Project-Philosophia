@@ -112,6 +112,11 @@
     return { term: weekly('term'), project: weekly('project'), phase: weekly('phase'), counts };
   }
 
+  // A new personal calendar has no implied semester or running counter.
+  function emptyRules() {
+    return {term: [], project: [], phase: [], counts: [[], [], []], overrides: {}};
+  }
+
   // Synthetic relative markers. New examples never depend on any calendar export.
   function defaultRules(nowIso = today()) {
     const current=monday(nowIso),clip=day=>day<'1901-01-01'?'1901-01-01':day;
@@ -129,5 +134,5 @@
       overrides:{}
     };
   }
-  globalThis.PhiDate = Object.freeze({ today, add, diff, monday, month, grid, isDate, roman, labels, activeRule, defaultRules });
+  globalThis.PhiDate = Object.freeze({ today, add, diff, monday, month, grid, isDate, roman, labels, activeRule, emptyRules, defaultRules });
 })();

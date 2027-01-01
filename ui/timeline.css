@@ -14,7 +14,13 @@
 }
 .timeline-picker select,.timeline-pair select,.timeline-editor select{text-overflow:ellipsis}
 .timeline-label,.timeline-preview h3{color:var(--deep);font-size:.88rem}
-.timeline-label{margin-top:5px;margin-bottom:-7px}
+.timeline-label{margin-top:5px;margin-bottom:-7px;overflow-wrap:anywhere}
+.timeline-earlier{min-width:0}
+.timeline-earlier summary{
+  color:var(--pine);font-size:.85rem;min-height:44px;padding:11px 10px;
+  border-radius:10px;background:var(--rail);cursor:pointer
+}
+.timeline-earlier[open] summary{margin-bottom:5px}
 .timeline-list{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
 .timeline-row{
   display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:10px;align-items:center;
@@ -55,7 +61,7 @@
   flex:none;width:19px;height:19px;margin:1px 0 0;padding:0;accent-color:var(--pine)
 }
 .timeline-strip:focus-visible,.timeline-row:focus-visible,.timeline-toolbar>button:focus-visible,
-.timeline-ack>input:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.timeline-ack>input:focus-visible,.timeline-earlier summary:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
 @container device (max-width:23rem){
   .timeline-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
   .timeline-date{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}

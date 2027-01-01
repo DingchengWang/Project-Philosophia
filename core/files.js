@@ -21,13 +21,17 @@
   const store = memory => memory ? temporary : globalThis.PhiFilesStore;
   const transportErrors = new Set(['offline', 'denied', 'identity', 'config', 'public', 'aborted',
     'rate', 'integrity', 'invalid_response', 'too_large']);
-  function fail(code, source) {
-    const error = Object.assign(new Error('未能读取或验证附件。'), {code});
+  const cacheErrors = new Set([...transportErrors, 'file_missing', 'file_local_invalid', 'file_storage']);
+  function errorInfo(code, source) {
+    const error = {code};
     if (code === 'rate') {
       if ([403, 429, 503].includes(source?.status)) error.status = source.status;
       if (Number.isFinite(source?.retryAfterMs) && source.retryAfterMs >= 0) error.retryAfterMs = source.retryAfterMs;
     }
-    throw error;
+    return error;
+  }
+  function fail(code, source) {
+    throw Object.assign(new Error('未能读取或验证附件。'), errorInfo(code, source));
   }
   function check(signal) {
     if (signal?.aborted) fail('aborted');
@@ -124,6 +128,59 @@
       if (sealed || signal?.aborted) plain?.fill(0);
     }
   }
+  async function cacheAll(state, transport, signal, onProgress) {
+    check(signal);
+    try { PhiFilesMeta.validate(state); }
+    catch { fail('integrity'); }
+    const files = Object.hasOwn(state, 'files') ? Object.values(state.files).map(meta => ({...meta})) : [];
+    const progress = {total: files.length, done: 0, cached: 0, failed: 0, lastId: '', lastOK: false, error: null};
+    let next = 0, stopped = false, finished = false;
+
+    async function worker() {
+      while (!stopped && next < files.length) {
+        check(signal);
+        const meta = files[next++];
+        let issue = null;
+        try {
+          // Sealed reads authenticate local hits and wipe plaintext even on cancellation.
+          const {cached} = await obtain(meta, transport, signal, {}, true);
+          if (!cached) fail('file_storage');
+        } catch (error) {
+          check(signal);
+          if (error?.code === 'aborted') fail('aborted');
+          const code = cacheErrors.has(error?.code) ? error.code : 'invalid_response';
+          issue = Object.freeze(errorInfo(code, error));
+          // Only object-specific failures allow more work. Already started reads may finish.
+          if (!['file_missing', 'integrity', 'too_large'].includes(code)) stopped = true;
+        }
+        check(signal);
+        if (finished) return;
+        progress.done++;
+        progress.lastId = meta.id;
+        progress.lastOK = !issue;
+        if (issue) {
+          progress.failed++;
+          progress.error = issue;
+        } else progress.cached++;
+        onProgress?.({...progress});
+      }
+    }
+
+    // A pending IndexedDB read cannot be cancelled. Do not keep the view waiting on it.
+    let cancel;
+    const aborted = new Promise(resolve => { cancel = () => resolve(); });
+    signal?.addEventListener('abort', cancel, {once: true});
+    try {
+      const workers = Array.from({length: Math.min(3, files.length)}, worker);
+      await Promise.race([Promise.all(workers), aborted]);
+      check(signal);
+      // At resolution, total - done is the count never attempted after a systemic failure.
+      return progress;
+    } finally {
+      finished = true;
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
   const read = async (meta, transport, signal, options) => (await obtain(meta, transport, signal, options)).bytes;
   const cipher = async (meta, transport, signal, options) => (await obtain(meta, transport, signal, options, true)).bytes;
   const prepare = (file, state, signal, {memory = false, onFresh} = {}) =>
@@ -133,7 +190,7 @@
   const publish = (state, remoteState, transport, signal, beforeCreate) =>
     PhiFilesSync.publish(state, remoteState, transport, signal, beforeCreate);
   globalThis.PhiFiles = Object.freeze({
-    prepare, obtain, read, cipher, restore, verify, list, discard, publish,
+    prepare, obtain, cacheAll, read, cipher, restore, verify, list, discard, publish,
     reset() { demo.clear(); }
   });
 })();

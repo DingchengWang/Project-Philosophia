@@ -4,8 +4,10 @@
 // with optional categories and reflections. Dates are local calendar dates.
 // Full adds refs and rules, plus optional series, templates and file metadata.
 // IDs and rule order are preserved. No device data, file keys or file contents.
+// Both scopes retain available source text and formatting. Only origins in
+// exported sources survive. Month replaces source file IDs with name and size.
 // Month adds month (YYYY-MM), weekLabels[monday], totals and days[{date, monday, labels, minutes,
-// otherMinutes}]. Only tasks planned this month appear, with optional direct
+// otherMinutes, noRunDays?}]. Only tasks planned this month appear, with optional direct
 // attachments[{name,size}]. Weekly reviews use all Mondays touching the month.
 // Generated occurrence IDs are replaced with unique IDs local to this export.
 // Each day's minutes includes anonymous otherMinutes from outside plans.
@@ -23,7 +25,7 @@
   const fields = ['id', 'date', ...content, 'due', 'done', 'completedOn', 'completedAt',
     'follow', 'followDate', 'originalMark', 'seriesException'];
   const weekly = ['rating', 'extra', 'note'];
-  const daily = [...weekly, 'wake', 'run', 'recovery'];
+  const daily = [...weekly, 'wake', 'run', 'runGap', 'recovery'];
   const stages = ['term', 'project', 'phase'];
   const legend = ['blue', 'pink', 'orange', 'purple', 'mint', 'circle', 'cross'];
   const reflection = ['kind', 'start', 'end', 'label', 'note', 'goals'];
@@ -49,15 +51,131 @@
     return out;
   }
 
-  function reviews(rows, keys, selected) {
+  const colors = new Set(['none', 'blue', 'purple', 'pink', 'orange', 'mint']);
+  const assetRoles = new Set(['image', 'glyph', 'glyph-data', 'table', 'original']);
+  const calculationKinds = new Set(['source', 'computed', 'unavailable']);
+  const credentialParams = new Set([
+    'token', 'accesstoken', 'refreshtoken', 'idtoken', 'authtoken', 'oauthtoken', 'sessiontoken',
+    'apikey', 'password', 'passwd', 'pwd', 'auth', 'authorization', 'bearer', 'sessionid',
+    'signature', 'sig', 'secret', 'clientsecret', 'apisecret', 'privatekey', 'credential', 'credentials',
+    'xamzcredential', 'xamzsignature', 'xamzsecuritytoken', 'xgoogcredential', 'xgoogsignature'
+  ]);
+  const strings = values => Array.isArray(values) && values.every(value => typeof value === 'string');
+
+  function position(item) {
+    const line = own(item, 'line'), offset = own(item, 'offset');
+    if (!Number.isSafeInteger(line) || line < 0) return;
+    return Number.isSafeInteger(offset) && offset >= 0 ? {line, offset} : {line};
+  }
+
+  function exportableLink(href) {
+    if (!globalThis.PhiOrigin4?.safeLink?.(href)) return false;
+    const url = new URL(href);
+    // Fragments may contain parameters after a route. Match decoded field
+    // names only; ordinary identifiers like "id" and "code" are retained.
+    const fragment = new URLSearchParams(url.hash.slice(1).replace(/\?/g, '&'));
+    for (const params of [url.searchParams, fragment]) {
+      for (const key of params.keys()) {
+        if (credentialParams.has(key.toLowerCase().replace(/[\s_.-]/g, ''))) return false;
+      }
+    }
+    return true;
+  }
+
+  function inlineContent(row, out) {
+    const calculations = own(row, 'calculations');
+    if (Array.isArray(calculations)) {
+      out.calculations = [];
+      for (const item of calculations) {
+        const place = position(item), {value, kind} = pick(item, ['value', 'kind']);
+        if (place && out.lines[place.line]?.[place.offset] === '\ufffc' &&
+            typeof value === 'string' && calculationKinds.has(kind)) {
+          out.calculations.push({...place, value, kind});
+        }
+      }
+    }
+    const links = own(row, 'links');
+    if (Array.isArray(links)) {
+      out.links = [];
+      for (const item of links) {
+        const {line, start, end, href} = pick(item, ['line', 'start', 'end', 'href']);
+        if (![line, start, end].every(Number.isSafeInteger) || line < 0 || line >= out.lines.length ||
+            start < 0 || start >= end || end > out.lines[line].length) continue;
+        // Retain the exact address as data. Parsing must not normalize it.
+        if (exportableLink(href)) out.links.push({line, start, end, href});
+      }
+    }
+  }
+
+  function source(row, key, monthlyFiles) {
+    if (!D.isDate(key + '-01') || !record(row)) return;
+    const out = pick(row, ['title', 'first', 'last', 'digest']);
+    // Line positions and UTF-16 offsets refer to the original, untrimmed text.
+    const lines = own(row, 'lines');
+    if (!strings(lines)) return;
+    out.lines = lines.slice();
+    out.runs = [];
+    for (const run of list(own(row, 'runs'))) {
+      if (!Array.isArray(run)) continue;
+      const [line, start, end, color, flags] = run;
+      if ([line, start, end, flags].every(Number.isSafeInteger) && colors.has(color)) {
+        out.runs.push([line, start, end, color, flags]);
+      }
+    }
+    out.sections = list(own(row, 'sections')).map(item => pick(item, ['label', 'line']));
+    inlineContent(row, out);
+    const tables = own(row, 'tables');
+    if (Array.isArray(tables)) {
+      out.tables = [];
+      for (const table of tables) {
+        const place = position(table), rows = own(table, 'rows');
+        if (place && Array.isArray(rows) && rows.every(strings)) {
+          out.tables.push({...place, rows: rows.map(cells => cells.slice())});
+        }
+      }
+    }
+    // Keep every placement, including repeated uses of a single file.
+    out.assets = [];
+    for (const asset of list(own(row, 'assets'))) {
+      const place = position(asset), {file, role, label} = pick(asset, ['file', 'role', 'label']);
+      if (!place || typeof file !== 'string' || !/^[a-f0-9]{32}$/.test(file)) continue;
+      if (assetRoles.has(role)) place.role = role;
+      if (typeof label === 'string') place.label = label;
+      if (monthlyFiles) {
+        const meta = own(monthlyFiles, file);
+        if (record(meta)) out.assets.push({...place, ...pick(meta, ['name', 'size'])});
+      } else out.assets.push({...place, file});
+    }
+    return out;
+  }
+
+  function projectOrigin(value, sources) {
+    if (!sources || !record(value)) return;
+    const {month, line, end} = pick(value, ['month', 'line', 'end']);
+    const entry = typeof month === 'string' && own(sources, month);
+    if (entry && Number.isSafeInteger(line) && Number.isSafeInteger(end) &&
+        line >= 0 && line < end && end <= entry.lines.length) return {month, line, end};
+  }
+
+  function sourced(row, keys, sources) {
+    const out = pick(row, keys);
+    const origin = projectOrigin(own(row, 'origin'), sources);
+    if (origin) out.origin = origin;
+    return out;
+  }
+
+  function reviews(rows, keys, sources, selected) {
     return keyed(rows, (row, date) => {
-      if (D.isDate(date) && (!selected || selected.has(date))) return pick(row, keys);
+      if (!D.isDate(date) || (selected && !selected.has(date))) return;
+      const item = sourced(row, keys, sources);
+      if (keys === daily && !(Number.isSafeInteger(item.runGap) && item.runGap > 0)) delete item.runGap;
+      return item;
     });
   }
 
   function rules(input) {
     const out = {};
-    for (const key of stages) out[key] = list(input?.[key]).map(row => pick(row, ['from', 'label', 'n']));
+    for (const key of stages) out[key] = list(input?.[key]).map(row => pick(row, ['from', 'label', 'n', 'boundary']));
     out.counts = [0, 1, 2].map(i => list(input?.counts?.[i]).map(row => pick(row, ['from', 'n', 'step'])));
     if (record(input?.overrides)) out.overrides = keyed(input.overrides, (row, date) => {
       if (!D.isDate(date)) return;
@@ -110,8 +228,10 @@
     return out;
   }
 
-  function reference(row) {
-    const out = pick(row, ['id', 'title', 'category', 'body', 'starred', 'updated', 'project', 'archived']);
+  function reference(row, sources) {
+    const out = sourced(row, ['id', 'title', 'category', 'body', 'starred', 'updated', 'project', 'archived', 'hidePreview'], sources);
+    const origins = own(row, 'origins');
+    if (Array.isArray(origins)) out.origins = origins.map(item => projectOrigin(item, sources)).filter(Boolean);
     for (const key of ['tags', 'tasks']) {
       if (Array.isArray(row[key])) out[key] = row[key].filter(value => typeof value === 'string');
     }
@@ -135,17 +255,19 @@
   }
 
   function full(state) {
+    const rows = own(state, 'sources');
+    const sources = record(rows) ? keyed(rows, source) : undefined;
     const out = {
       ...header('full'),
       tasks: list(state.tasks).map(row => {
-        const task = pick(row, [...fields, 'seriesId', 'seriesDate']);
+        const task = sourced(row, [...fields, 'seriesId', 'seriesDate'], sources);
         if (record(row.workLog)) task.workLog = workLog(row.workLog);
         if (record(row.followLog)) task.followLog = followLog(row.followLog);
         return task;
       }),
       projects: list(state.projects).map(project),
-      refs: list(state.refs).map(reference),
-      daily: reviews(state.daily, daily), weekly: reviews(state.weekly, weekly),
+      refs: list(state.refs).map(row => reference(row, sources)),
+      daily: reviews(state.daily, daily, sources), weekly: reviews(state.weekly, weekly, sources),
       rules: rules(state.rules), settings: settings(state.settings)
     };
     if (record(state.categories)) out.categories = keyed(state.categories, row => {
@@ -157,6 +279,8 @@
     if (record(state.series)) out.series = keyed(state.series, series);
     if (record(state.reflections)) out.reflections = keyed(state.reflections, row => pick(row, reflection));
     if (record(state.files)) out.files = keyed(state.files, file);
+    if (sources) out.sources = sources;
+    globalThis.PhiArchive3?.portable?.(out);
     return out;
   }
 
@@ -165,6 +289,8 @@
       throw new RangeError('请选择 1901 年至 2199 年之间的有效日期。');
     }
     const prefix = iso.slice(0, 7);
+    const selected = source(own(own(state, 'sources'), prefix), prefix, state.files || {});
+    const sources = selected ? {[prefix]: selected} : undefined;
     const safeRules = rules(state.rules);
     const ordinary = {...safeRules, overrides: undefined}, weekLabels = {};
     const dates = D.grid(iso).filter(date => date.startsWith(prefix));
@@ -177,7 +303,11 @@
       }
       // Very large finite steps can overflow when multiplied by elapsed days.
       labels.counts = labels.counts.map(n => Number.isFinite(n) ? n : null);
-      return {date, monday, labels, minutes: null, otherMinutes: null};
+      const day = {date, monday, labels, minutes: null, otherMinutes: null};
+      // The streak may start before this month. Never save it as a daily anchor.
+      const gap = globalThis.PhiRunGap?.days?.(state, date);
+      if (gap !== undefined) day.noRunDays = Number.isSafeInteger(gap) && gap > 0 ? gap : null;
+      return day;
     });
     const byDate = new Map(days.map(day => [day.date, day]));
     const mondays = new Set(days.map(day => day.monday));
@@ -189,7 +319,7 @@
         workLog(row.workLog, byDate, false);
         continue;
       }
-      const task = pick(row, fields);
+      const task = sourced(row, fields, sources);
       if (typeof row.seriesId === 'string' && row.seriesId && D.isDate(row.seriesDate)) task.recurring = true;
       if (task.done) totals.done++;
       else { delete task.completedOn; delete task.completedAt; }
@@ -237,7 +367,7 @@
     const out = {
       ...header('month'), month: prefix, days, weekLabels, totals, tasks,
       projects: list(state.projects).filter(p => projects.has(p.id)).map(p => pick(p, ['id', 'name', 'color'])),
-      daily: reviews(state.daily, daily, byDate), weekly: reviews(state.weekly, weekly, mondays),
+      daily: reviews(state.daily, daily, sources, byDate), weekly: reviews(state.weekly, weekly, sources, mondays),
       settings: settings(state.settings, seen, days.some(day => day.labels.counts.some(Number.isFinite)))
     };
     if (categories.size) out.categories = keyed(state.categories, (row, id) => {
@@ -247,6 +377,8 @@
     if (review?.kind === 'month' && review.start === dates[0] && review.end === dates.at(-1)) {
       out.reflections = {[key]: pick(review, reflection)};
     }
+    if (sources) out.sources = sources;
+    globalThis.PhiArchive3?.portable?.(out);
     return out;
   }
 

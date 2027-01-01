@@ -9,10 +9,37 @@
   const jump=(k,d,text,cls='',label='')=>button('reflection-open',text,label,cls,stamp(k,d));
   const interval=p=>p.start===p.end?p.start:p.start+' 至 '+p.end;
   const mean=s=>s.n?s.mean.toFixed(1)+' ★':'未评';
-  const running=r=>r.run==='yes'?'已跑':r.run==='no'?'未跑':'未记';
+  function running(r,date){
+    if(r.run==='yes')return {text:'已跑',tile:'已跑',level:4};
+    if(r.run!=='no')return {text:'未记',tile:'—',level:0};
+    const days=globalThis.PhiRunGap?.days(S.data,date);
+    return {text:days?'未跑第 '+days+' 天':'未跑',tile:days||'未跑',level:1};
+  }
   const score=r=>(r.rating?r.rating+' 星':'未评')+(r.extra?' · 额外星':'');
   const hasText=s=>!!s?.trim();
   const linked=(map,id)=>map&&Object.hasOwn(map,id)?map[id]:null;
+  const record=p=>linked(p.kind==='day'?S.data.daily:p.kind==='week'?S.data.weekly:S.data.reflections,p.key);
+  const original=row=>row?.origin?H.modules.origin4?.link(row,'查看原文')||'':'';
+
+  function archiveNav(p){
+    const months=Object.keys(S.data.sources||{}).sort().reverse();
+    if(!months.length)return '';
+    const choices=[];
+    let year;
+    for(const month of months){
+      if(year!==month.slice(0,4)){
+        year=month.slice(0,4);
+        choices.push([year,year+' 年 · 全年']);
+      }
+      choices.push([month,H.currentMonth(month)]);
+    }
+    const month=p?.kind==='month'?p.start.slice(0,7):'';
+    const source=!p||months.includes(month)?H.modules.origin4?.entry(month||undefined)||'':'';
+    return `<div class="rf-archive">
+      <select id="rf-archive" aria-label="跳到有原文的年份或月份">
+        <option value="" selected disabled>选择历史年月</option>${H.options(choices,'')}
+      </select>${source}</div>`;
+  }
 
   function picker(kind,date,p){
     const opts={year:['number',date.slice(0,4),'min="1901" max="2199" step="1"'],
@@ -20,7 +47,7 @@
     const [type,value,attrs]=opts[kind]||['date',date,H.dateAttrs];
     const label=kind==='month'?'选择月份':kind==='year'?'选择年份':'选择日期';
     const input='<input id="rf-date" aria-label="'+label+'" type="'+type+'" value="'+value+'" '+attrs+'>';
-    const rows=kind==='term'?[...new Map(S.data.rules.term.map(r=>[r.from,r])).values()].sort((a,b)=>b.from.localeCompare(a.from)):[];
+    const rows=kind==='term'?[...new Map(S.data.rules.term.filter(r=>!r.boundary||r.label).map(r=>[r.from,r])).values()].sort((a,b)=>b.from.localeCompare(a.from)):[];
     const terms=rows.length?'<select aria-label="选择学期" id="rf-term">'+H.options([
       ...(!p?[['','选择已有学期']]:[]),...rows.map(r=>[r.from,r.from+' · '+(r.label||'未命名学期')])],p?.start||'')+'</select>':'';
     const heading=p?(kind==='day'?H.dayText(date,true)+' · 周'+H.wd(date):p.label):'选择学期';
@@ -51,16 +78,16 @@
   }
 
   function entry(p){
-    const week=p.kind==='week',long=longKind(p.kind);
-    const row=linked(long?S.data.reflections:week?S.data.weekly:S.data.daily,p.key)||{};
+    const long=longKind(p.kind);
+    const row=record(p)||{};
     const has=long?hasText(row.note)||hasText(row.goals):hasText(row.note)||row.rating||row.extra||row.run||row.wake||row.recovery;
     const title=names[p.kind];
     const note=(s,empty)=>hasText(s)?'<p class="rf-prose">'+e(s)+'</p>':'<p class="rf-muted">'+empty+'</p>';
     const changed=long&&row.start&&(row.label!==p.label||row.end!==p.end);
-    const daily=p.kind==='day'?`<div class="rf-day-meta"><span>起床 ${e(row.wake||'未记')}</span><span>跑步 · ${running(row)}</span><span>恢复日 · ${row.recovery?'已标记':'未标记'}</span></div>`:'';
+    const daily=p.kind==='day'?`<div class="rf-day-meta"><span>起床 ${e(row.wake||'未记')}</span><span>跑步 · ${running(row,p.start).text}</span><span>恢复日 · ${row.recovery?'已标记':'未标记'}</span></div>`:'';
     const toggle=long&&has?button('reflection-read','阅读全文 '+I('arrow',14),'','text-button',key('key',p.key)):'';
     return `<section class="rf-entry"><div class="rf-header"><h3>${title}${long?'':'<span>'+score(row)+'</span>'}</h3>
-      ${button('reflection-edit',I('write',15)+(has?'编辑':'写'+title),'编辑'+title,'subtle small',stamp(p.kind,p.start)+key('end',p.end))}</div>
+      <div class="rf-actions">${original(row)}${button('reflection-edit',I('write',15)+(has?'编辑':'写'+title),'编辑'+title,'subtle small',stamp(p.kind,p.start)+key('end',p.end))}</div></div>
       ${daily}${changed?'<p class="rf-hint">原回顾 · '+e(row.label)+' · '+interval(row)+'。从本页编辑将更新到当前范围。</p>':''}
       ${long?'<div class="rf-writing"><div><h4>回顾</h4>'+note(row.note,'还没有写回顾。')+'</div><div><h4>目标</h4>'+note(row.goals,'还没有写目标。')+'</div></div>'+toggle:note(row.note,'还没有写'+title+'。')}
     </section>`;
@@ -72,7 +99,8 @@
       const r=S.data.daily[d]||{};
       const date=H.shortDate(d)+' 周'+H.wd(d);
       const note=[r.recovery?'恢复日':'',hasText(r.note)?'有日记':''].filter(Boolean).join(' · ');
-      return jump('day',d,`<span><b>${date}</b><small>${note}</small></span><span>${score(r)}</span><span>${e(r.wake||'未记')} 起床<br>跑步 · ${running(r)}</span>${I('chevr',14)}`,'rf-line rf-daily');
+      const run=(r.run==='no'?'':'跑步 · ')+running(r,d).text;
+      return jump('day',d,`<span><b>${date}</b><small>${note}</small></span><span>${score(r)}</span><span>${e(r.wake||'未记')} 起床<br>${run}</span>${I('chevr',14)}`,'rf-line rf-daily');
     }).join('')+'</section>';
   }
 
@@ -83,9 +111,10 @@
     const tiles=days.map(d=>{
       if(d<p.start||d>p.end)return '<span></span>';
       const r=S.data.daily[d]||{};
+      const run=metric==='run'&&running(r,d);
       const values={
         rating:[r.rating||r.extra?(r.rating||'—')+(r.extra?'⁺':''):'—',r.rating||0,score(r)],
-        run:[r.run?running(r):'—',r.run==='yes'?4:r.run==='no'?1:0,running(r)],
+        run:run&&[run.tile,run.level,run.text],
         wake:[r.wake||'—',r.wake?2:0,r.wake||'未记'],
         recovery:[r.recovery?'恢复':'—',r.recovery?3:0,r.recovery?'已标记':'未标记'],
         note:[hasText(r.note)?'有':'—',hasText(r.note)?3:0,hasText(r.note)?'有日记':'未写']
@@ -101,6 +130,7 @@
     const explanation=metric==='rating'?'数字是日评星数，⁺ 表示独立的额外星。':metric==='recovery'?'只显示标为恢复日的日期。':'';
     return `<section class="rf-block" id="rf-calendar"><div class="rf-header"><h3>每日分布</h3>
       <select id="rf-metric" aria-label="选择每日指标">${H.options(choices,metric)}</select></div>
+      ${metric==='run'?'<p class="rf-hint">每格上方是日期，下方数字表示当天是连续未跑的第几天。</p>':''}
       <div class="rf-grid">${Array.from('一二三四五六日',s=>'<span>'+s+'</span>').join('')}${tiles}</div>
       <p class="rf-hint">${explanation}「—」表示未记录或未标记。点日期查看当天。</p></section>
       <section class="rf-block"><h3>本月涉及的周</h3><p class="rf-hint">跨月周可在两个月查看，统计只计入周一所在月。</p>${weeks}</section>`;
@@ -141,20 +171,20 @@
     const p=R.period(S.data,kind,date),term=kind==='term';
     let body;
     if(!p){
-      const first=S.data.rules.term.map(r=>r.from).sort()[0];
+      const first=S.data.rules.term.filter(r=>!r.boundary||r.label).map(r=>r.from).sort()[0];
       body=`<section class="rf-block"><h3>所选日期没有学期规则</h3>
         <p class="rf-hint">在「周次与计数」中设置学期名称和生效日期后，就可以按学期回顾。</p>
         <div class="rf-header">${first?jump('term',first,'查看首个学期','text-button'):''}${button('reflection-rules','设置学期','','subtle',key('date',date))}</div></section>`;
     }else{
       const details=kind==='month'?calendar(p):kind==='week'?dailyList(p):kind==='day'?
         '<div class="rf-header">'+jump('week',date,'查看所在周 '+I('arrow',14),'text-button')+button('reflection-day','打开当日日程','','secondary',key('date',date))+'</div>':trends(p);
-      body=`${term?'<p class="rf-hint">按学期规则的生效日期划分。'+(p.next?'截至下一条规则的前一天。':'未设下一期，暂计到今天或更晚的所选日。')+'</p>':''}
+      body=`${term?'<p class="rf-hint">按学期规则的生效日期划分。'+(p.next||p.end<D.today()?'统计至 '+p.end+'。':'未设下一期，暂计到今天或更晚的所选日。')+'</p>':''}
         ${kind==='day'?'':summary(p)}${entry(p)}${details}`;
     }
     H.sheet('reflection','个人回顾',`<div class="rf-home" data-p3="reflection"${stamp(kind,date)}>
       <div class="rf-tools"><div role="group" aria-label="回顾周期">${H.tab('reflection-kind',tabs,kind,'rf-tabs')}</div>
       ${button('reflection-history',I('search',15)+'历史','搜索回顾历史','text-button',stamp(kind,date))}</div>
-      ${picker(kind,date,p)}${body}${origin}</div>`,{cls:'reflection-sheet',focus,back:origin?'reflection-history':''});
+      ${picker(kind,date,p)}${kind==='month'||kind==='year'?archiveNav(p):''}${body}${origin}</div>`,{cls:'reflection-sheet',focus,back:origin?'reflection-history':''});
   }
 
   function results(query,kind,limit){
@@ -163,8 +193,12 @@
       const text=[r.note,r.goals].filter(hasText).join(' · ');
       const topic=longKind(r.kind)?r.label:names[r.kind];
       const attrs=stamp(r.kind,r.start)+key('key',r.key);
-      return button('reflection-read',`<span><b>${e(topic)}</b><small>${interval(r)}</small>
+      const row=record(r);
+      const run=r.kind==='day'&&row?.run==='no'?' · <span class="rf-gap">'+running(row,r.start).text+'</span>':'';
+      const open=button('reflection-read',`<span><b>${e(topic)}</b><small>${interval(r)}${run}</small>
           <span class="rf-excerpt">${e(text.slice(0,140))}</span></span>${I('chevr',14)}`,'','rf-line rf-result',attrs);
+      const link=original(row);
+      return link?`<div class="rf-sourced" role="group" aria-label="${e(interval(r))} ${e(topic)}">${open}${link}</div>`:open;
     }).join('');
     return `<p role="status" class="rf-hint">${all.length?'共 '+all.length+' 篇 · 按开始日期倒序':'没有找到符合条件的文字记录。'}</p>${rows}
       ${limit<all.length?button('reflection-more','显示更多','','text-button',key('limit',limit+30)):''}`;
@@ -173,24 +207,41 @@
   function history({kind='month',date=S.date,query='',filter='',limit=30}={}){
     const options=[['','全部周期'],...tabs.map(([id])=>[id,names[id]])];
     H.sheet('reflection-history','回顾历史',`<div class="rf-history" data-p3="reflection"${stamp(kind,date)}>
+      ${archiveNav()}
       <div class="rf-search"><input id="rf-query" aria-label="搜索回顾和目标" type="search" maxlength="500" placeholder="搜索回顾和目标" autocomplete="off" value="${e(query)}">
       <select id="rf-filter" aria-label="筛选回顾周期">${H.options(options,filter)}</select></div>
       <p class="rf-hint">搜索日记、周记、回顾和目标。输入完整日期（YYYY-MM-DD）也能找到涵盖当天的记录。</p>
       <div id="rf-results"${key('limit',limit)}>${results(query,filter,Number(limit))}</div></div>`,{cls:'reflection-sheet',back:'reflection-return',focus:'#rf-query'});
   }
 
+  function historyState(){
+    const panel=$('.rf-history');
+    if(!panel)return;
+    return {...panel.dataset,query:$('#rf-query').value,filter:$('#rf-filter').value,limit:$('#rf-results').dataset.limit};
+  }
+  function historyOrigin(){
+    const source=historyState();
+    return source?`<span hidden class="rf-origin"${stamp(source.kind,source.date)+
+      key('query',source.query)+key('filter',source.filter)+key('limit',source.limit)}></span>`:'';
+  }
+  function originBack(){
+    const state=historyState();
+    if(state)return ()=>history(state);
+    const panel=$('.rf-home');
+    if(!panel)return;
+    const {kind,date}=panel.dataset, origin=$('.rf-origin',panel)?.outerHTML||'';
+    return ()=>home(kind,date,'',origin);
+  }
+
   function read(id,kind,date){
-    const source=$('.rf-history')?.dataset,homeState=$('.rf-home')?.dataset,search=$('#find3-search-form');
-    // Keep navigation inside this sheet. No query or excerpt survives a lock.
-    const origin=source?`<span hidden class="rf-origin"${stamp(source.kind,source.date)+
-      key('query',$('#rf-query').value)+key('filter',$('#rf-filter').value)+key('limit',$('#rf-results').dataset.limit)}></span>`:'';
+    const origin=historyOrigin(),homeState=$('.rf-home')?.dataset,search=$('#find3-search-form');
     if(kind==='day'||kind==='week')return home(kind,date==='1900-12-31'?'1901-01-01':date,'',origin);
     const r=linked(S.data.reflections,id);
     if(!r)return H.formError('这篇回顾已不存在，请重新打开历史。');
     const active=R.period(S.data,r.kind,r.start);
     const anchor=r.kind==='term'&&!active?.next&&R.period(S.data,'term',r.end)?.key===id?r.end:r.start;
     const stats=active?.key===id?jump(r.kind,anchor,'查看当前统计','secondary'):'';
-    const back=source?'reflection-history':search?'reflection-search':homeState?'reflection-return':'reflection-history';
+    const back=origin?'reflection-history':search?'reflection-search':homeState?'reflection-return':'reflection-history';
     const fields=search?.elements;
     const returnTo=search?key('query',fields.q.value)+key('filter',fields.kind.value)+key('from',fields.from.value)+key('to',fields.to.value):'';
     const controls=stats+button('reflection-write',I('edit',15)+'编辑','','primary',key('key',id));
@@ -252,6 +303,11 @@
     const el=ev.target;
     if(el.id==='rf-query'&&ev.type==='input'||el.id==='rf-filter'&&ev.type==='change')return refreshHistory();
     if(ev.type!=='change')return;
+    if(el.id==='rf-archive'&&el.value){
+      const year=el.value.length===4;
+      const origin=historyOrigin()||$('.rf-home .rf-origin')?.outerHTML||'';
+      return home(year?'year':'month',el.value+(year?'-01-01':'-01'),'.rf-title',origin);
+    }
     if(el.id==='rf-term'&&el.value)return home('term',el.value);
     if(el.id==='rf-mode'){
       const {kind,date}=el.closest('.rf-home').dataset;
@@ -331,5 +387,5 @@
       }
     }
   }
-  H.modules.reflection={home,action,event,submit,capture,reopen:editor,restored,validate:R.validate};
+  H.modules.reflection={home,action,event,submit,capture,reopen:editor,restored,originBack,validate:R.validate};
 })();

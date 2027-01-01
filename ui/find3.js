@@ -4,7 +4,7 @@
   const W = globalThis.PhiWork, F = globalThis.PhiFind3;
   const pageSize = 60;
   const taskFields = ['dateField','project','category','color','urgency','originalMark','mode','done','follow','tag','timeFrom','timeTo'];
-  const allFields = ['q','kind','from','to',...taskFields];
+  const allFields = ['q','kind','originMonth','from','to',...taskFields];
   const select = (name,label,pairs,value='') => H.select(label,name,pairs,String(value));
   const byName = (a,b) => a[1].localeCompare(b[1],'zh-CN');
   const formNow = () => $('#find3-search-form');
@@ -32,6 +32,8 @@
 
   function filterFields(o) {
     const any = ['', '不限'];
+    const months = Object.keys(S.data.sources || {}).sort().reverse().map(id => [id,H.currentMonth(id)]);
+    if (o.originMonth && !months.some(([id]) => id === o.originMonth)) months.push([o.originMonth,'原文月份不可用']);
     const pick = (name,label,empty) => {
       const opts = choices(name);
       const value = String(o[name] ?? '');
@@ -43,9 +45,10 @@
     };
     return `<div class="find3-grid">
       ${select('kind','查找范围',[['','全部内容'],...Object.entries(F.kinds)],o.kind)}
+      ${months.length ? select('originMonth','原文月份',[any,...months],o.originMonth) : '<input type="hidden" name="originMonth">'}
       ${H.input('起始日期','from',o.from,'date',H.dateAttrs)}
       ${H.input('结束日期','to',o.to,'date',H.dateAttrs)}
-      <p class="help find3-wide">日期包含首尾两天。项目和回顾按覆盖日期，资料按更新日，附件按添加日筛选。</p>
+      <p class="help find3-wide">日期包含首尾两天。项目和回顾按覆盖日期，${months.length ? '有原文的资料按原文月份，其他' : ''}资料按更新日，附件按添加日筛选。${months.length ? '选择原文月份后，只显示来自该月的记录。' : ''}</p>
     </div>
     <div class="find3-grid" id="find3-task-fields">
       <p class="help find3-wide">以下条件只筛选事项。完成与跟进可同时选择。</p>
@@ -117,11 +120,11 @@
     return patch;
   }
 
-  function home(query='',opts={}) {
+  function home(query='',opts={},resume) {
     const o = F.filters(opts);
     const body = `<div class="find3-panel">
       <div class="find3-tools">
-        <input type="search" aria-label="搜索全部内容" name="q" autocomplete="off" value="${e(query)}" placeholder="输入关键词，空格分隔" enterkeyhint="search">
+        <input type="search" aria-label="搜索全部内容" name="q" autocomplete="off" value="${e(query)}" placeholder="搜索标题、正文或标签，空格分隔" enterkeyhint="search">
         ${button('find3-reset','重置','','secondary')}
         <button type="submit" hidden>查看结果或预览修改</button>
       </div>
@@ -129,6 +132,7 @@
         <div class="find3-bar">${button('find3-show','查看结果','','secondary')}</div>
       </details>
       <p class="find3-info" role="status" aria-live="polite"></p>
+      <div class="find3-bar find3-origins" hidden></div>
       <div class="find3-bar">
         ${button('find3-all','全选匹配事项','','subtle')}
         ${button('find3-none','取消选择','','text-button')}
@@ -137,7 +141,7 @@
         <summary>批量修改</summary>
         <p class="help">改期保留截止时间和已记录的用时。重复事项只改所选日期，不改整组规则。</p>
         ${bulkFields()}
-        <p class="help">新完成的事项默认记为今天，已有完成日期或勾选时间的事项保留原记录。变更优先色和原始标记不会改变完成或跟进状态。</p>
+        <p class="help">新完成的事项默认记为今天。要补填缺失的完成日，请选择“已完成”并填写实际日期。已有实际完成日期或勾选时间的事项保留原记录。变更优先色和原始标记不会改变完成或跟进状态。</p>
         <div class="find3-bar">${button('find3-preview','预览修改','','primary')}${button('find3-cancel','清空修改','','text-button')}</div>
         <div class="find3-preview" tabindex="-1"></div>
       </details>
@@ -160,7 +164,10 @@
     }
     // Keep a validation message next to the edit controls, even in a long result list.
     $('.find3-preview',form).before($('.error',form));
-    refresh(form);
+    if (resume) {
+      restored(form,resume);
+      $('.sheet-body',form).scrollTop = resume.scroll;
+    } else refresh(form);
   }
 
   function readFilters(form) {
@@ -203,12 +210,38 @@
     $('summary',bulk).textContent = '批量修改 · 已选 ' + count + ' 项';
     if (bulk.hidden) bulk.open = false;
   }
+  function marked(text,ranges) {
+    if (!ranges.length) return e(text);
+    let html = '', cursor = 0;
+    for (const [start,end] of ranges) {
+      html += e(text.slice(cursor,start)) + '<mark>' + e(text.slice(start,end)) + '</mark>';
+      cursor = end;
+    }
+    return html + e(text.slice(cursor));
+  }
+  function related(row,index,query,month) {
+    const target = month && row.origins ? PhiLibrary3.preferSource(row,month) : row;
+    const origin = H.modules.origin4?.link?.(target) || '';
+    const matches = [], others = [];
+    for (const [i,ref] of (row.refs || []).entries()) {
+      const title = ref.title || '无标题', ranges = F.ranges(title,query);
+      const body = '<small>关联资料</small><span>' + marked(title,ranges) + '</span>';
+      const link = button('find3-ref',body,'','find3-ref text-button',key('index',index) + key('ref',i));
+      (ranges.length ? matches : others).push(link);
+    }
+    const links = matches.concat(others);
+    if (!origin && !links.length) return '';
+    const rest = links.length > 2 ? `<details class="find3-more-refs"><summary>其他关联资料（${links.length-2} 份）</summary>${links.slice(2).join('')}</details>` : '';
+    return `<div class="find3-context">${origin}${links.slice(0,2).join('')}${rest}</div>`;
+  }
   function show(form) {
-    const list = $('.find3-list',form);
-    list.innerHTML = rows.slice(0,limit).map(({kind,id,title,meta,snippet},index) => {
+    const list = $('.find3-list',form), query = form.elements.q.value, month = form.elements.originMonth.value;
+    const highlight = text => query ? marked(text,F.ranges(text,query)) : e(text);
+    list.innerHTML = rows.slice(0,limit).map((row,index) => {
+      const {kind,id,title,meta,snippet} = row;
       const pick = kind === 'task' ? `<label class="find3-check"><input type="checkbox" aria-label="选择 ${e(title)}" data-index="${index}"${selected.has(id)?' checked':''}></label>` : '';
-      const body = `<strong>${e(title)}</strong><small>${e(meta)}</small>${snippet ? '<span class="find3-snippet">' + e(snippet) + '</span>' : ''}`;
-      return `<div class="find3-row">${pick}${button('find3-open',body,'','find3-open',key('index',index))}</div>`;
+      const body = `<strong>${highlight(title)}</strong><small>${highlight(meta)}</small>${snippet ? '<span class="find3-snippet">' + highlight(snippet) + '</span>' : ''}`;
+      return `<div class="find3-row">${pick}<div class="find3-result">${button('find3-open',body,'','find3-open',key('index',index))}${related(row,index,query,month)}</div></div>`;
     }).join('');
     const more = $('[data-act="find3-more"]',form);
     more.hidden = limit >= rows.length;
@@ -239,6 +272,7 @@
     const active = fields.slice(0,3).map(name => {
       const el = form.elements.namedItem(name);
       const value = el.selectedOptions?.[0]?.textContent || el.value;
+      if (name === 'originMonth') return '原文 ' + value;
       return value.length > 20 ? value.slice(0,20) + '…' : value;
     });
     if (fields.length > 3) active.push('等 ' + fields.length + ' 项');
@@ -246,6 +280,10 @@
     const count = visible.size && visible.size !== rows.length ? '，含 ' + visible.size + ' 项日程' : '';
     const results = rows.length ? '找到 ' + rows.length + ' 条结果' + count : '没有匹配的结果，请放宽筛选条件。';
     $('.find3-info',form).textContent = invalid ? '请检查筛选日期和时间。' : badRange ? '结束日期不能早于起始日期。' : results;
+    const originals = $('.find3-origins',form);
+    const entry = H.modules.origin4?.entry?.(o.originMonth);
+    originals.hidden = !entry;
+    originals.innerHTML = entry ? entry + (o.q ? '<span class="help">在所有月份的原文中逐字查找完整输入。</span>' : '') : '';
     show(form);
   }
 
@@ -324,14 +362,19 @@
       }
     });
   }
-  function open(form,b) {
+  function open(form,b,linked=false) {
     const row = rows[Number(b.dataset.index)];
     if (!row || (form.dataset.changed && !confirm('打开这条结果会放弃尚未应用的批量修改。继续吗？'))) return;
+    if (linked) {
+      const ref = row.refs?.[Number(b.dataset.ref)];
+      if (ref) return H.modules.library3.read(ref.id,form.elements.originMonth.value);
+      return;
+    }
     const {kind,id} = row;
     switch (kind) {
       case 'task': return H.taskForm(id);
       case 'project': return H.go('projects',id);
-      case 'ref': return H.modules.library3.read(id);
+      case 'ref': return H.modules.library3.read(id,form.elements.originMonth.value);
       case 'daily': case 'weekly': return H.review(kind === 'weekly' ? 'week' : 'day',W.clamp(id));
       case 'reflection': return H.modules.reflection.action('reflection-read',{dataset:{key:id}});
       case 'file': return H.modules.files.preview(id);
@@ -379,13 +422,14 @@
         break;
       case 'find3-apply': return apply(form);
       case 'find3-open': return open(form,b);
+      case 'find3-ref': return open(form,b,true);
     }
   }
 
   function capture(form) {
     // Preserve unavailable IDs across lock. A missing option would turn an
     // exact search into an unrestricted one when the named controls restore.
-    const scope = {};
+    const scope = {originMonth:form.elements.originMonth.value};
     for (const name of ['project','category']) {
       const field = form.elements.namedItem(name);
       scope[name] = field.selectedIndex === 1 ? null : field.value;
@@ -405,5 +449,13 @@
     $('.find3-filters',form).open = meta.filters;
     $('.find3-bulk',form).open = meta.bulk;
   }
-  H.modules.find3 = {home,action,event,submit,capture,reopen,restored,reset,onHide:reset};
+  function originBack() {
+    const form = formNow();
+    if (!form || form.dataset.changed) return;
+    // Keep only search controls and selected IDs. Recompute hits on return.
+    const meta = {...capture(form),scroll:$('.sheet-body',form).scrollTop};
+    const values = Object.fromEntries(allFields.map(name => [name,form.elements.namedItem(name).value]));
+    return () => home(values.q,{...values,...meta.scope,projectExact:true,categoryExact:true},meta);
+  }
+  H.modules.find3 = {home,action,event,submit,capture,reopen,restored,originBack,reset,onHide:reset};
 })();

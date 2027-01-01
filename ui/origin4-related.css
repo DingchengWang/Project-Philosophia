@@ -1,0 +1,14 @@
+.o4-related{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;margin-block-start:4px}
+.o4-related-link{max-width:100%;min-height:32px;padding:4px 9px;gap:5px;border-radius:8px;background:var(--soft);color:var(--pine);font:500 .8rem/1.45 var(--sans);text-align:start}
+.o4-related-link>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.o4-related-link:is(:hover,:focus-visible){background:var(--tint);color:var(--deep)}
+@media (pointer:coarse){.o4-related-link{min-height:44px}}
+.o4-url{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;margin-block:5px;font:400 .82rem/1.5 var(--sans);color:var(--deep)}
+.o4-url bdi{display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+.o4-url bdi[dir=ltr]{color:var(--pine);-webkit-user-select:all;user-select:all}
+.o4-table{container-type:inline-size;min-width:0;width:100%;overflow-x:auto;margin-block:6px;white-space:normal}
+.o4-table table{border-collapse:collapse;width:max-content;color:var(--ink);background:var(--paper);font:400 .88rem/1.55 var(--sans)}
+.o4-table caption{padding:3px 0;text-align:start;color:var(--pine);font-size:.8rem}
+.o4-table tr:empty{height:calc(1.55em + 14px)}
+.o4-table td{padding:7px 10px;border:1px solid var(--edge);vertical-align:top;text-align:start}
+.o4-table td>span{display:block;min-width:3rem;max-width:min(24rem,85cqi);min-height:1.55em;white-space:pre-wrap;overflow-wrap:anywhere}

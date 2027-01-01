@@ -216,6 +216,32 @@
       return { sha: file.sha, text: decode(file), etag: validTag(tag) ? tag : null };
     }
 
+    // Only list commits that actually include this board. Pin subsequent
+    // pages to the initial tip so another device can keep editing meanwhile.
+    async function history({page=1,anchor='',signal}={}){
+      if(!Number.isSafeInteger(page)||page<1||anchor&&!validSha(anchor))fail('config');
+      await metadata(signal);
+      const query=new URLSearchParams({sha:anchor||branch,path,per_page:'12',page:String(page)});
+      const response=await request(base+'/commits?'+query.toString(),signal,[200]);
+      const rows=await body(response,signal);
+      if(!Array.isArray(rows)||rows.length>12)fail('invalid_response');
+      const items=rows.map(x=>{
+        const at=x?.commit?.committer?.date;
+        if(!validSha(x?.sha)||typeof at!=='string'||!Number.isFinite(Date.parse(at)))fail('invalid_response');
+        return {sha:x.sha,at};
+      });
+      const links=response.headers.get('link');
+      return {items,more:items.length===12&&(links===null||/rel="next"/i.test(links))};
+    }
+    async function readAt({sha,signal}={}){
+      if(!validSha(sha))fail('config');
+      await metadata(signal);
+      const response=await request(fileURL+'?ref='+sha,signal,[200,404]);
+      if(response.status===404)fail('missing',404);
+      const row=await body(response,signal);
+      if(row?.type!=='file'||!validSha(row.sha)||row.path!==path)fail('invalid_response');
+      return {sha:row.sha,text:decode(row)};
+    }
     async function write({ text, sha, signal, beforePut } = {}) {
       checkAbort(signal);
       if (sha != null && !validSha(sha)) fail('config');
@@ -293,7 +319,7 @@
       const result=(await body(res,signal))?.content;
       if(!validSha(result?.sha)||result.path!==item)fail('invalid_response',res.status);
     }
-    return Object.freeze({ verify, read, write, readMedia, writeMedia });
+    return Object.freeze({ verify, read, write, readMedia, writeMedia, history, readAt });
   }
 
   root.PhiCloudTransport = Object.freeze({ create });

@@ -24,6 +24,8 @@
   function templateOf(t) {
     const template = {};
     for (const key of fields) template[key] = value(t, key);
+    // Imported notes may quote the original record. Only repeat a newly entered note.
+    if (t.origin) template.note = '';
     // A deadline on a different day belongs to the original task alone.
     template.dueTime = t.due && t.due.slice(0, 10) === t.date ? t.due.slice(11) : '';
     return template;

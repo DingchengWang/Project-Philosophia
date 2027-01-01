@@ -2,6 +2,7 @@
   'use strict';
 
   const TEXT_LIMIT = 64 * 1024;
+  const GLYPH_HINT = '浏览器无法预览这枚自定义表情。若原文同一行有 PNG 图片，可打开查看，也可下载原件。';
   const downloads = new Map();
   let host = null, image = null, imageURL = null;
 
@@ -43,18 +44,27 @@
 
   // Only these signatures may supply a URL to an image element. The original
   // filename and client-provided MIME type are never used as a Blob type.
-  function rasterType(header) {
+  function rasterType(header, bytes) {
     if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
     if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg';
     if (/^GIF8[79]a/.test(header)) return 'image/gif';
     if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'image/webp';
+    // MP4 shares the ftyp box. Require an image brand at the start of a
+    // complete box, never a loose match elsewhere in the file.
+    if (header.slice(4, 8) !== 'ftyp') return;
+    const size = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+    if (size < 16 || size > bytes.length || size % 4) return;
+    const brand = header.slice(8, 12);
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (brand === 'heic' || brand === 'heix') return 'image/heic';
+    if (brand === 'mif1') return 'image/heif';
   }
 
-  function imageError() {
+  function imageError(adaptive) {
     if (this !== image) return;
     clearImage();
     host.replaceChildren();
-    info('无法显示这张图片，请下载原件查看。');
+    info(adaptive ? GLYPH_HINT : '无法显示这张图片，请下载原件查看。');
   }
 
   function showTiff(name, bytes) {
@@ -107,7 +117,8 @@
     host.replaceChildren();
     if (!bytes.length) return info('这是一个空文件。');
     const header = String.fromCharCode(...bytes.subarray(0, 12));
-    const type = rasterType(header);
+    const type = rasterType(header, bytes);
+    const adaptive = meta.type === 'image/x-apple-adaptive-glyph';
     const pdf = /^%PDF-(\d\.\d)(?:[\r\n ]|$)/.exec(header);
     try {
       if (type) {
@@ -116,13 +127,15 @@
         image.className = 'files-preview-image';
         image.alt = meta.name;
         image.decoding = 'async';
-        image.onerror = imageError;
+        image.onerror = imageError.bind(image, adaptive);
         image.src = imageURL;
         host.append(image);
       } else if (header.startsWith('II*\0') || header.startsWith('MM\0*')) {
         showTiff(meta.name, bytes);
       } else if (pdf) {
         info(`PDF ${pdf[1]} · ${bytes.length.toLocaleString('zh-CN')} 字节。请下载原件，在本机打开 PDF 查看正文。`);
+      } else if (adaptive) {
+        info(GLYPH_HINT);
       } else if (/^(?:text\/|application\/json\b)/i.test(meta.type) ||
                  /\.(?:txt|md|csv|tsv|json|log)$/i.test(meta.name)) {
         showText(bytes);

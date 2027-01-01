@@ -12,8 +12,9 @@
   const note=(text,warn=false)=>`<p class="${warn?'timeline-warn':'timeline-note'}">${e(text)}</p>`;
   const badge=text=>`<span class="timeline-tag">${e(text)}</span>`;
   const stamp=day=>`<time datetime="${e(day)}">${e(fullShort(day))} 周${wd(day)}</time>`;
+  const hasAdjustment=row=>lanes.some(k=>at(row,k)!=null);
   const dayOverrides=(rules,day)=>lanes.filter(k=>at(rules.overrides?.[day],k)!=null);
-  const strip=(date=S.date)=>button('timeline-open',I('list',16)+'规则时间线','查看周次、阶段、每日计数和单日校正','secondary small timeline-strip',key('date',date));
+  const strip=(date=S.date)=>button('timeline-open',I('list',16)+'计划时间线','查看周次、阶段、每日计数和单日校正','secondary small timeline-strip',key('date',date));
 
   function describe(row,lane){
     if(counter(lane))return `起始值 ${row.n} · ${row.step===0?'保持不变':('每天 '+(row.step>0?'+':'')+row.step)}`;
@@ -23,9 +24,8 @@
 
   function anchorList(date,lane){
     const rules=S.data.rules,entries=T.list(rules,lane),active=D.activeRule(T.rows(rules,lane),date);
-    const exact=entries.find(item=>!item.shadowed&&item.row.from===date);
-    const action=button('timeline-edit',exact?'编辑当天起点':I('plus',15)+'从这天开始',
-      '', 'primary small',tagged(date,lane)+key('index',exact?.index??-1));
+    const action=active?.from===date?'':button('timeline-edit',I('plus',15)+'从这天开始',
+      '', 'primary small',tagged(date,lane)+key('index',-1));
     const lines=entries.map(({row,index,until,shadowed})=>{
       const current=!shadowed&&row===active;
       const status=shadowed?'已被同日起点覆盖':current?'所选日期生效':row.from>date?'之后生效':'';
@@ -34,24 +34,54 @@
         `<span class="timeline-date">${e(row.from)}<small>${e(end)}</small></span>
         <span class="timeline-detail"><strong>${e(describe(row,lane))}</strong>${status?badge(status):''}</span>${I('chevr',16)}`,
         '',H.cx('timeline-row',current&&'is-current',shadowed&&'is-shadowed'),tagged(date,lane)+key('index',index));
-    }).join('');
+    });
+    const currentIndex=entries.findIndex(x=>x.row===active&&!x.shadowed);
+    const earlier=currentIndex>3?`<details class="timeline-earlier"><summary>更早的起点 · ${currentIndex} 个</summary>
+      <div class="timeline-list">${lines.splice(0,currentIndex).join('')}</div></details>`:'';
+    const status=active&&active.from<date?'若要保留之前的设置，请选「从这天开始」。修改原起点可能影响更早的日期。':
+      active?'选择当天起点可修改规则。':entries.length?'查看日期在首个起点之前。新增起点后，后续起点仍按原日期生效。':
+      '尚未设置起点。选好查看日期后，点「从这天开始」设置规则，之前的日期保持原样。';
+    const custom=!active&&Object.values(rules.overrides||{}).filter(row=>at(row,lane)!=null).length;
     return `<div class="timeline-toolbar"><h3 class="timeline-label">${e(nameOf(lane))} · ${entries.length} 个起点</h3>${action}</div>
-      ${lines?`<div class="timeline-list">${lines}</div>`:note('尚未设置。新增起点后，之前的日期保持原样。')}
+      ${note(status+(custom?`此项已有 ${custom} 天单日校正，新增起点会保留这些校正。`:''))}
+      ${earlier}${lines.length?`<div class="timeline-list">${lines.join('')}</div>`:''}
       ${entries.some(x=>x.shadowed)?note('同一天有多个起点，最后一条生效。移除生效的起点会让上一条重新生效。',true):''}`;
   }
 
-  function adjustments(date){
+  function adjustments(date,term,month){
     const rules=S.data.rules;
-    const lines=Object.keys(rules.overrides||{}).sort().map(day=>{
+    const days=Object.keys(rules.overrides||{}).filter(day=>hasAdjustment(rules.overrides[day])).sort();
+    const heading=`<h3 class="timeline-label">单日校正 · 共 ${days.length} 天</h3>`;
+    if(!days.length)return {body:heading+note('尚无单日校正。选择查看日期后，可只校正当天。')};
+    // Use the effective starting dates, even if two terms have the same name.
+    // A hidden start closes the preceding term, but its days remain in the month view.
+    const terms=T.list(rules,'term').filter(t=>!t.shadowed&&t.row.label.trim());
+    const scope=terms.find(t=>t.row.from===term);
+    const termPicker=terms.length?select('学期','timelineTerm',[['','全部日期'],
+      ...terms.reverse().map(({row})=>[row.from,`${row.label} · ${row.from} 起`])],scope?.row.from||''):'';
+    const byMonth=new Map();
+    for(const day of days){
+      if(scope&&(day<scope.row.from||scope.until&&day>scope.until))continue;
+      const id=day.slice(0,7);
+      if(!byMonth.has(id))byMonth.set(id,[]);
+      byMonth.get(id).push(day);
+    }
+    const months=[...byMonth.keys()].reverse();
+    if(!byMonth.has(month))month=months.find(id=>id<=date.slice(0,7))||months.at(-1);
+    const visible=byMonth.get(month)||[];
+    const monthPicker=months.length?select('校正月份','timelineMonth',
+      months.map(id=>[id,`${H.currentMonth(id)} · ${byMonth.get(id).length} 天`]),month):'';
+    const lines=visible.map(day=>{
       const keys=dayOverrides(rules,day);
-      if(!keys.length)return '';
       const details=keys.map(k=>nameOf(k)+' '+valueAt(rules.overrides[day],k)).join(' · ');
       return button('timeline-day',`<span class="timeline-date">${e(day)}<small>周${wd(day)}</small></span>
         <span class="timeline-detail"><strong>${e(details)}</strong></span>${I('chevr',16)}`,
         '',H.cx('timeline-row',day===date&&'is-current'),key('date',day));
     }).join('');
-    return `<h3 class="timeline-label">单日校正</h3>${lines?
-      note('单日校正优先于长期规则。选择一行即可编辑或恢复当天默认值。')+`<div class="timeline-list">${lines}</div>`:note('还没有单独校正的日期。')}`;
+    return {includesDate:visible.includes(date),body:`${heading}
+      <div class="timeline-picker">${termPicker}${monthPicker}</div>
+      ${lines?note('单日校正优先于长期规则。选择一行可编辑或恢复当天默认值。')+
+        `<div class="timeline-list">${lines}</div>`:note('该学期没有单日校正。选择「全部日期」可查看其他月份。')}`};
   }
 
   function outlook(date){
@@ -63,23 +93,28 @@
       return `<div class="timeline-sample">${stamp(day)}<span><strong>${e(weeks)}</strong><small>${e(counts)}</small>
         ${tags.length?badge('含单日校正'):''}</span></div>`;
     }).join('');
-    return `<section class="timeline-preview"><h3>日期预览</h3><div class="timeline-grid">${samples}</div></section>`;
+    return `<section class="timeline-preview"><h3>日期预览 · ${e(date)} 起</h3><div class="timeline-grid">${samples}</div></section>`;
   }
 
-  function content(date,lane){
+  function content(date,lane,term,month){
     if(!allowedDate(date))return note('请选择 1901 至 2199 年间的日期。',true);
+    const history=lane==='overrides'?adjustments(date,term,month):null;
     return `<div class="timeline-toolbar">
-      ${button('timeline-day',I('edit',15)+'只校正当天','','secondary small',key('date',date))}
+      ${history?.includesDate?'':button('timeline-day',I('edit',15)+(history?'校正 '+fullShort(date):'只校正当天'),'','secondary small',key('date',date))}
       ${button('timeline-future',I('settings',15)+'一起调整多项','','secondary small',key('date',date))}
-    </div>${lane==='overrides'?adjustments(date):anchorList(date,lane)}${outlook(date)}`;
+    </div>${history?.body??anchorList(date,lane)}${outlook(date)}`;
   }
 
-  function home(date=S.date,lane='term'){
+  function home(date=S.date,lane){
     if(!allowedDate(date))date=S.date;
-    if(!lanes.includes(lane)&&lane!=='overrides')lane='term';
+    if(!lanes.includes(lane)&&lane!=='overrides'){
+      const rules=S.data.rules;
+      lane=lanes.find(k=>T.rows(rules,k).length)||
+        (Object.values(rules.overrides||{}).some(hasAdjustment)?'overrides':'term');
+    }
     const opts=lanes.map((k,i)=>[k,(counter(k)?(i-2)+' · ':'')+nameOf(k)]);
-    opts.push(['overrides','全部单日校正']);
-    H.sheet('timeline','规则时间线',`<div class="timeline-home" data-p3="timeline">
+    opts.push(['overrides','单日校正']);
+    H.sheet('timeline','计划时间线',`<div class="timeline-home" data-p3="timeline">
       <div class="timeline-picker">${input('查看日期','timelineDate',date,'date','required '+dateAttrs)}
       ${select('查看规则','timelineLane',opts,lane)}</div>
       <div id="timeline-content">${content(date,lane)}</div></div>`);
@@ -181,9 +216,15 @@
       if(el.name==='ack')return;
       form.elements.ack.checked=false;
       preview(form);
-    }else if(el.name==='timelineLane'||el.name==='timelineDate'){
+    }else if(['timelineLane','timelineDate','timelineTerm','timelineMonth'].includes(el.name)){
+      const filter=el.name==='timelineTerm'||el.name==='timelineMonth';
+      if(el.name!=='timelineDate'&&ev.type==='input')return;
       const target=$('#timeline-content');
-      if(target)target.innerHTML=content($('[name="timelineDate"]').value,$('[name="timelineLane"]').value);
+      if(!target)return;
+      const term=filter?$('[name="timelineTerm"]')?.value:'';
+      const month=filter?$('[name="timelineMonth"]')?.value:'';
+      target.innerHTML=content($('[name="timelineDate"]').value,$('[name="timelineLane"]').value,term,month);
+      if(filter)$(`[name="${el.name}"]`)?.focus?.({preventScroll:true});
     }
   }
 
@@ -202,7 +243,7 @@
   }
 
   function action(a,b){
-    const {date=S.date,lane='term',index}=b?.dataset||{};
+    const {date=S.date,lane,index}=b?.dataset||{};
     if(a==='timeline-open'){
       const form=b?.form;
       return home(form?.id==='rules-form'?form.elements.from.value:date,lane);

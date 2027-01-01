@@ -34,7 +34,8 @@
   }
 
   // Build a read-only preview. Original dates own the slots even when a single
-  // task moves. A new series may backfill a chosen range; a revision never does.
+  // task moves. Starting from a past task uses it as a template only. An
+  // explicitly selected calendar range can still create a historical series.
   function plan(data, id, rule, {today = D.today(), sourceId = ''} = {}) {
     checkId(id);
     schema.validateSeries(rule);
@@ -44,7 +45,8 @@
     if (sourceId && (!source || tasks.linked(source) || old)) {
       throw new Error('原事项已改变，请重新打开。');
     }
-    const dates = calendar.dates(rule).filter(iso => !old || iso >= today);
+    const dates = calendar.dates(rule).filter(iso => (!old && !source) || iso >= today);
+    if (source && !dates.length) throw new Error('请至少保留一个今天或以后的日期。');
     if (!old && !dates.length) throw new Error('请至少保留一个符合规则的日期。');
     const pending = new Set(dates);
     const add = [], update = [], remove = [], keep = [], protectedDates = [];

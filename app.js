@@ -1,12 +1,16 @@
 (function(){
 'use strict';
+if(globalThis.PhiOffline?.incomplete?.()!==false){
+  document.querySelector('#app').innerHTML='<main class="lockpage"><section class="unlock"><h1>未能完整载入</h1><p>本机记录已保留，请联网后重新打开。</p><a href="./index.html">重新载入</a></section></main>';
+  return;
+}
 const H=Phi;
 const {D,I,S,e,$,$$,key,button,iconBtn,hide,sheet,formError,ask,dayText,shortDate,stars,proj,find,markup,autoFit,wd,allowedDate}=H;
 const app=$('#app'),viewport=$('#device'),preview=$('#preview'),overlay=$('#overlay'),notice=$('#message');
 const historyStack=[];
 let serial=0, latest=Promise.resolve(), feedback, lockedBusy=false, hidingSince=0, needsLock=false, parked=false, lastHidden=0, formBusy=false, shadowFallback=null;
 let drafts={},watcher=null,recovering=false;
-let synchronizer=null, welcome=null;
+let synchronizer=null, welcome=null, upgrading=false, revisions=null;
 S.cloud={code:'locked',checkedAt:0};
 function onSync(info){
   S.cloud=info;
@@ -14,6 +18,7 @@ function onSync(info){
   updateStoreUI();
 }
 function stopCloud(){
+  revisions=null;
   synchronizer?.stop();synchronizer=null;
   S.cloud={code:'locked',checkedAt:0};
   document.documentElement.dataset.cloudState='locked';
@@ -113,7 +118,7 @@ function welcomeScreen(){
       initialSection();watchChanges();startCloud();
       if(document.hidden){needsLock=S.protected;maybeLock()}
       if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
-      toast('已连接加密测试日程');
+      toast('已连接个人日程，修改将自动同步');
     }
   });
   ready();
@@ -161,7 +166,63 @@ H.filesTransport=()=>{
       throw err;
     }
   };
-  return {read:call('read'),readMedia:call('readMedia')};
+  return {read:call('read'),readMedia:call('readMedia'),history:call('history'),readAt:call('readAt')};
+};
+function staleSession(){
+  throw Object.assign(new Error('请重新打开版本列表。'),{code:'aborted'});
+}
+H.cloudHistory=async(page,signal)=>{
+  if(!Number.isSafeInteger(page)||page<1||S.memory||S.locked||!synchronizer)staleSession();
+  const api=H.filesTransport(),sync=synchronizer;
+  if(!api)staleSession();
+  if(page===1)revisions={anchor:'',allowed:new Set(),sync,phase:S.phase};
+  const context=revisions;
+  if(!context||sync!==context.sync||page>1&&!context.anchor)staleSession();
+  const result=await api.history({page,anchor:context.anchor,signal});
+  if(S.locked||S.phase!==context.phase||sync!==synchronizer||context!==revisions||signal?.aborted)staleSession();
+  for(const item of result.items)context.allowed.add(item.sha);
+  if(page===1)context.anchor=result.items[0]?.sha||'';
+  return result;
+};
+H.readHistory=async(sha,signal)=>{
+  const context=revisions,api=H.filesTransport();
+  function same(){
+    if(!context||!context.allowed.has(sha)||S.locked||S.memory||context!==revisions||!api||
+      S.phase!==context.phase||synchronizer!==context.sync||signal?.aborted)staleSession();
+  }
+  same();
+  const row=await api.readAt({sha,signal});
+  same();
+  const {state,rev}=await PhiCloudBox.open(PhiVault.cloud().access.secret,row.text);
+  same();
+  PhiArchive3.validate(state,false);
+  return {state,rev};
+};
+// Re-create only a missing, authenticated immutable original under its exact
+// identity. An existing object can never be replaced by this operation.
+H.repairSourceFile=async(id,signal)=>{
+  const stage=S.phase, state=S.data, api=H.filesTransport();
+  const meta=state?.files?.[id], cfg=PhiVault.cloud();
+  const stop=()=>{throw Object.assign(new Error('资料已更新，请重新打开附件。'),{code:'aborted'})};
+  if(!api||!cfg||!meta||!PhiFilesMeta.origins(state,id).length||
+    !PhiCloud.equal(cfg.base?.files?.[id],meta))return stop();
+  const transport=PhiCloud.transport(cfg.access);
+  function same(){
+    if(signal.aborted||stage!==S.phase||S.data!==state||!maySync()||S.cloud.code!=='synced'||
+       !synchronizer||synchronizer.remaining()>0||PhiVault.cloud()?.sha!==cfg.sha)stop();
+  }
+  async function fresh(){
+    same();
+    const remote=await api.read({signal});
+    if(remote.sha!==cfg.sha)stop();
+    await PhiVault.assertCurrent();same();
+  }
+  const media={readMedia:api.readMedia,writeMedia:async params=>{
+    try{return await transport.writeMedia({...params,beforePut:fresh})}
+    catch(error){if(error.code==='rate'&&stage===S.phase&&!S.locked)await synchronizer?.holdRate(error);throw error}
+  }};
+  await PhiFiles.publish({files:{[id]:meta}},{},media,signal,fresh);
+  return true;
 };
 function checkCapacity(next){
   const {packet,plain}=S.memory?PhiCloudBox.checkEdit(next,null):PhiVault.checkEdit(next);
@@ -188,7 +249,11 @@ H.restoreTest=async(state,stamp,prepare)=>{
   guard();
   const data=structuredClone(state);
   checkCapacity(data);
-  if(data.settings.sample!==true||data.archive3)throw new Error('只能恢复虚构日程的测试备份。');
+  if(data.settings.sample!==S.memory||data.settings.sample!==S.data.settings.sample||data.archive3)
+    throw new Error('个人日程和临时示例不能相互覆盖。');
+  PhiArchive3.validate(data,S.memory);
+  await PhiOrigin4.verifyDigests(data);
+  guard();
   const cfg=S.memory?null:PhiVault.cloud();
   if(!await PhiCloudBox.fits(data,cfg))throw new Error('超过同步容量。');
   guard();
@@ -221,7 +286,7 @@ H.restoreTest=async(state,stamp,prepare)=>{
     modules.library3.reset?.();
     hide({restore:false});render(true);
     if(!S.memory){synchronizer?.markDirty();localUpdated()}
-    toast(S.memory?'已在临时示例中恢复':'已恢复测试日程，等待同步',true);
+    toast(S.memory?'已在临时示例中恢复':'已恢复个人日程，等待同步',true);
     return true;
   }finally{active.inert=false;lockedBusy=false;maybeLock()}
 };
@@ -291,6 +356,12 @@ function updateStoreUI(){
     b.setAttribute('aria-label',`${H.storeLabel()}，查看存储状态`);
   });
   const label=$('#cache-status');if(label)label.textContent=H.cacheText();
+  const retry=$('#inline-save-retry',overlay);
+  if(S.write!=='error'||S.locked||S.memory){retry?.remove()}
+  else if(!retry&&S.overlay&&S.overlay!=='status'){
+    const area=$('.sheet-header',overlay);
+    if(area)area.insertAdjacentHTML('beforeend',button('retry-in-place','重试保存','重试本机保存','secondary small',' id="inline-save-retry"'));
+  }
   H.paintCloud?.();
 }
 function setFrame(){
@@ -335,7 +406,7 @@ function change(message,mutate,{keepSheet=false,undo=true}={}){
   if(S.locked||lockedBusy||recovering)return;
   if(demoActive()){toast('示例趋势只读，请先返回本机记录。');return;}
   const previous=S.data, next=structuredClone(previous);
-  try{mutate(next);checkCapacity(next)}catch(err){if(S.overlay)formError(err.message);else toast(err.message);return;}
+  try{mutate(next);if(next.settings.sample!==S.memory)throw Error('日程类型不匹配。');checkCapacity(next)}catch(err){if(S.overlay)formError(err.message);else toast(err.message);return;}
   if(undo){
     historyStack.push(previous);
     const max=previous.tasks.length>2000?3:16;
@@ -602,6 +673,11 @@ async function unlock(form){
   const entryVisibility=lastHidden;
   try{
     const pass=new FormData(form).get('pass');
+    if(upgrading){
+      form.elements.pass.value='';
+      await adoptPair(pass,form.elements.remember?.checked===true);
+      return;
+    }
     const remember=!parked&&form.elements.remember?.checked===true;
     let prior,readOnly=false;
     if(parked==='changed'){
@@ -631,6 +707,7 @@ async function unlock(form){
     }
     const data=prior?prior.data:await PhiVault.open(pass);
     PhiSchema.validate(data);
+    if(!prior)await PhiOrigin4.verifyDigests(data);
     if(remember){
       // Apply only to this previously verified, clean and unlocked local snapshot.
       await PhiVault.setPassword(pass,'');
@@ -652,7 +729,8 @@ async function unlock(form){
     if(!parked){PhiVault.lock();S.data=null;S.locked=true}
     const target=$('.error',form);
     if(!target){displayLock('无法重新打开资料。请保留本机数据。',true);return;}
-    target.hidden=false;target.textContent=err.code==='AUTH'?'口令不正确或本地数据未通过验证。':'无法打开这份资料，请保留当前浏览器数据。';
+    target.hidden=false;target.textContent=upgrading&&err.code!=='AUTH'?
+      (err.code==='STALE'?'配对已经更新，请重新打开。':'暂时无法载入个人日程。请联网后重试，原有配对已保留。'):err.code==='AUTH'?'口令不正确或本地数据未通过验证。':'无法打开这份资料，请保留当前浏览器数据。';
     form.reset();$('[name=pass]',form)?.focus();
   }finally{lockedBusy=false;maybeLock();if(!S.locked){await watcher?.check();startCloud()}}
 }
@@ -690,7 +768,7 @@ function viewAction(a,b){
     case 'week':goDate(D.add(S.date,delta*7));break;
     case 'now':goDate(D.today());break;
     case 'month':{const next=D.month(S.month,delta);if(allowedDate(next)){S.month=next;render();}else toast('已到日期边界。');break;}
-    case 'cal-select':if(setDate(d))render();break;
+    case 'cal-select':if(setDate(d)){if(S.overlay==='workspace')hide({restore:false});render()}break;
     case 'cal-month':if(setDate(D.month(S.month,delta)))render();break;
     case 'cal-now':setDate(D.today());render();break;
     case 'day-result':case 'week-result':goDate(b.dataset.id<'1901-01-01'?'1901-01-01':b.dataset.id);H.review(a==='day-result'?'day':'week');break;
@@ -698,6 +776,7 @@ function viewAction(a,b){
     case 'filter':S.filter=v;render();break;
     case 'follow-filter':S.followFilter=v;render();break;
     case 'ref-filter':S.refFilter=v;render();break;
+    case 'retry-in-place':if(S.write==='error')persist();break;
     case 'undo':undo();break;
     case 'toast-close':clearToast();break;
     default:return false;
@@ -909,8 +988,52 @@ function adjustWindow(){
 }
 window.visualViewport?.addEventListener('resize',adjustWindow);
 window.visualViewport?.addEventListener('scroll',adjustWindow);
+// Reuse only the existing authorization and protection preference. The
+// legacy schedule stays in its own DB; the new library starts from the
+// authenticated personal branch, never from an empty or example board.
+async function adoptPair(password,remember=false){
+  const existing=await PhiVault.open();
+  if(existing)throw Object.assign(new Error(),{code:'STALE'});
+  const {access,dirty}=await PhiVault.openLegacy(password);
+  const controller=new AbortController(),limit=setTimeout(()=>controller.abort(),45000);
+  let cloud;
+  try{cloud=await PhiCloud.connectAccess(access,controller.signal)}
+  finally{clearTimeout(limit)}
+  if(cloud?.base?.settings?.sample!==false)throw Object.assign(new Error(),{code:'integrity'});
+  await PhiVault.enroll(cloud.base,cloud);
+  if(password&&remember)await PhiVault.setPassword(password,'');
+  upgrading=false;S.protected=!!password&&!remember;S.memory=false;
+  S.data=structuredClone(cloud.base);S.phase++;S.locked=false;S.write='saved';
+  initialSection();watchChanges();startCloud();localUpdated();
+  if(document.hidden&&S.protected){needsLock=true;maybeLock()}
+  if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
+  toast(dirty?'旧版未同步的示例修改已留在原库。已打开个人日程。':'已沿用此设备的配对并打开个人日程');
+}
+function legacyUnavailable(error){
+  PhiVault.lock();S.locked=true;
+  const help=error.code==='STALE'?'另一窗口已更新此设备，请重新打开。':
+    ['denied','identity','public','integrity','missing','rate'].includes(error.code)?
+    H.cloudMessage(error.code):'第一次连接个人资料库时需要联网。请检查连接后重试。';
+  document.documentElement.dataset.cloudState='transition';
+  app.innerHTML='<main class="lockpage"><section class="unlock"><h1>原有配对已保留</h1><p>'+e(help)+'</p>'+
+    '<button id="reconnect-personal" type="button" class="primary">重试连接</button>'+
+    '<button id="new-code" type="button" class="secondary">使用已有配对码</button></section></main>';
+  $('#reconnect-personal').onclick=()=>location.reload();
+  $('#new-code').onclick=async()=>{
+    try{
+      const state=await PhiVault.open();
+      if(state)return location.reload();
+      upgrading=false;S.protected=false;S.memory=false;welcomeScreen();
+    }catch{location.reload()}
+  };
+  ready();
+  const host=app.firstElementChild;
+  if(navigator.onLine===false)addEventListener('online',()=>{if(host.isConnected)location.reload()},{once:true});
+}
 function installedFeatures(){
-  return typeof PhiCloudBox.checkEdit==='function'&&typeof PhiVault.checkEdit==='function'&&typeof H.resetStatsScope==='function'&&typeof PhiSample.showcase==='function'&&['catalog','repeat','plans','library3','follow3','reflection','timeline','find3','archive3','files','workspace']
+  return typeof globalThis.PhiRunGap?.preview==='function'&&typeof PhiVault.openLegacy==='function'&&typeof PhiCloud.connectAccess==='function'&&
+    typeof PhiOrigin4.verifyDigests==='function'&&typeof PhiArchive3.portable==='function'&&
+    typeof PhiCloudBox.checkEdit==='function'&&typeof PhiVault.checkEdit==='function'&&typeof H.resetStatsScope==='function'&&typeof PhiSample.showcase==='function'&&['catalog','repeat','plans','library3','follow3','reflection','timeline','find3','archive3','files','workspace','origin4','context4']
     .every(name=>typeof modules[name]?.action==='function')&&
     ['PhiCatalog','PhiRepeat','PhiPlans','PhiLibrary3','PhiReflection','PhiFollow3','PhiFilesMeta']
       .every(name=>typeof globalThis[name]?.validate==='function')&&
@@ -920,7 +1043,7 @@ function installedFeatures(){
 }
 async function start(){
   if(!isSecureContext||window.top!==window||new URL('./',location.href).href!==PhiCloud.site){
-    app.textContent='请使用独立的 HTTPS 测试入口打开日程。';return;
+    app.textContent='请从正式网址或已安装的图标打开个人日程。';return;
   }
   if(!installedFeatures()){
     app.innerHTML='<main class="lockpage"><section class="unlock"><h1>部分程序文件还未载入</h1><p>本机记录保持不变。请联网后重新打开，再继续编辑。</p><button type="button" class="primary" id="load-again">重新载入</button></section></main>';
@@ -945,7 +1068,21 @@ async function start(){
     S.memory=!stored.available;S.protected=!!stored.protected;
     if(stored.protected)return displayLock();
     const data=stored.available?await PhiVault.open():null;
-    if(!data)return welcomeScreen();
+    if(!data){
+      if(!stored.available)return welcomeScreen();
+      const legacy=await PhiVault.inspectLegacy();
+      if(!legacy.available)throw Object.assign(new Error(),{code:'UNAVAILABLE'});
+      if(!legacy.exists)return welcomeScreen();
+      upgrading=true;S.protected=!!legacy.protected;
+      if(legacy.protected){
+        displayLock('请输入原有本机口令，继续使用这台设备的配对。');
+        return;
+      }
+      try{await adoptPair('')}
+      catch(err){legacyUnavailable(err)}
+      return;
+    }
+    await PhiOrigin4.verifyDigests(data);
     S.data=PhiSchema.validate(data);S.locked=false;S.phase++;
     initialSection();watchChanges();startCloud();
   }catch(err){

@@ -1,9 +1,11 @@
 (() => {
   'use strict';
 
-  // The app supplies PhiDate. The resulting document has no runtime dependencies.
+  // PhiDate and PhiArchiveData run at export time only.
   const weekdays = [...'一二三四五六日'];
   const colors = {blue:'蓝色', pink:'粉色', orange:'橙色', purple:'紫色', mint:'薄荷绿'};
+  const roles = {image:'图片', glyph:'自定义表情', 'glyph-data':'表情原件', table:'表格', original:'原始附件'};
+  const calculationKinds = new Map([['source', '原值'], ['computed', '复算'], ['unavailable', '未能读取']]);
   const marks = {circle:'⭕', cross:'❌'};
   const modes = new Map([['ai', '√ 完全 AI 辅助'], ['mix', '√/ 人机协作'], ['manual', '/ 人工']]);
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -48,8 +50,12 @@
     return entries.length ? `<p>事项优先色与原标记　${entries.join('　')}</p>` : '';
   }
 
-  // Keep only direct links to this month's tasks. Neither a shared project
-  // nor a reference grants access to its other attachments in a reading copy.
+  function validFile(file) {
+    return typeof file?.name === 'string' && file.name.trim() && Number.isSafeInteger(file.size) && file.size >= 0;
+  }
+
+  // Keep only direct links to this month's tasks. Original notes receive
+  // their own name/size pairs from the month projection, never the file map.
   function filesForMonth(files, days) {
     const index = new Map();
     if (!files) return index;
@@ -57,7 +63,7 @@
       if (typeof task.id === 'string' && task.id) index.set('tasks:' + task.id, []);
     }
     for (const file of Object.values(files)) {
-      if (typeof file?.name !== 'string' || !file.name.trim() || !Number.isSafeInteger(file.size) || file.size < 0) continue;
+      if (!validFile(file)) continue;
       for (const [link, active] of Object.entries(file.links || {})) {
         if (active === true && index.has(link)) index.get(link).push({name:file.name, size:file.size});
       }
@@ -65,10 +71,99 @@
     return index;
   }
 
-  function fileRows(files) {
+  function fileRows(files, original = false) {
     if (!files?.length) return '';
-    const rows = files.map(file => `<div><dt><bdi>${text(file.name)}</bdi></dt><dd>${file.size} 字节</dd></div>`);
-    return `<div class="work files"><h4>附件 ${files.length} 件（仅列名称和大小）</h4><dl>${rows.join('')}</dl></div>`;
+    const rows = files.map(file => {
+      const role = Object.hasOwn(roles, file.role) ? roles[file.role] : '';
+      const detail = [role, text(file.label)].filter(Boolean).join(' · ');
+      const label = detail ? ` <small>${detail}</small>` : '';
+      return `<div><dt><bdi>${text(file.name)}</bdi>${label}</dt><dd>${file.size} 字节</dd></div>`;
+    });
+    const summary = original ? '不含文件内容' : '仅列名称和大小';
+    return `<div class="work files"><h4>附件 ${files.length} 件（${summary}）</h4><dl>${rows.join('')}</dl></div>`;
+  }
+
+  function originLink(row, {source, prefix}) {
+    const origin = row.origin;
+    if (!source || origin?.month !== prefix) return '';
+    const {line, end} = origin;
+    if (!Number.isInteger(line) || !Number.isInteger(end) || line < 0 || end <= line || end > source.lines.length) return '';
+    const range = line + 1 === end ? line + 1 : `${line + 1}–${end}`;
+    return `<a href="#source-${line + 1}">原文第 ${range} 行</a>`;
+  }
+
+  function sourceRun(value, tone, flags) {
+    let html = text(value);
+    if (flags & 1) html = `<s>${html}</s>`;
+    if (flags & 2) html = `<u>${html}</u>`;
+    if (flags & 4) html = `<b>${html}</b>`;
+    if (flags & 8) html = `<i>${html}</i>`;
+    const shade = color(tone);
+    return shade === 'none' ? html : `<span class="${shade}">${html}</span>`;
+  }
+
+  function groupByLine(items = []) {
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item.line)) groups.set(item.line, []);
+      groups.get(item.line).push(item);
+    }
+    return groups;
+  }
+
+  function sourceTable({line, rows}, index) {
+    const caption = `原文第 ${line + 1} 行 · 表格 ${index + 1}`;
+    const body = rows.map(row => '<tr>' + row.map(cell => `<td>${text(cell)}</td>`).join('') + '</tr>').join('');
+    return `<div class="source-table" role="region" tabindex="0" aria-label="${caption}"><table><caption>${caption}</caption><tbody>${body}</tbody></table></div>`;
+  }
+
+  function sourceDetails(line, calculations, links) {
+    if (!calculations && !links) return '';
+    // Sort the per-line buckets only. Keep addresses as selectable text in
+    // the offline copy, including when the original link has a custom title.
+    const values = calculations?.sort((a, b) => a.offset - b.offset).map(({kind, value}) =>
+      `<p class="source-calc"><b>${calculationKinds.get(kind)}</b> <bdi>${text(value)}</bdi></p>`);
+    const addresses = links?.sort((a, b) => a.start - b.start).map(({start, end, href}) =>
+      `<p class="source-link"><b>链接</b> <bdi>${text(line.slice(start, end))}</bdi><bdi class="source-address">${text(href)}</bdi></p>`);
+    return `<div class="source-details">${values?.join('') || ''}${addresses?.join('') || ''}</div>`;
+  }
+
+  function sourceSection(source) {
+    if (!source) return '';
+    const {title, lines, runs, sections, assets} = source;
+    const headings = new Set();
+    const index = sections.map(({line, label}) => {
+      if (!Number.isInteger(line) || line < 0 || line >= lines.length) return '';
+      headings.add(line);
+      return `<a href="#source-${line + 1}">${text(label)}</a>`;
+    }).join('');
+    const files = groupByLine(assets.filter(validFile));
+    const tables = groupByLine(source.tables);
+    const calculations = groupByLine(source.calculations);
+    const links = groupByLine(source.links);
+    // Offsets are UTF-16 positions in the unescaped original. Slice before
+    // escaping and keep line numbers, list indents and files outside the text.
+    let cursor = 0;
+    const rows = lines.map((value, i) => {
+      let offset = 0, html = '', list = false;
+      while (cursor < runs.length && runs[cursor][0] === i) {
+        const [, start, end, tone, flags] = runs[cursor++];
+        html += text(value.slice(offset, start)) + sourceRun(value.slice(start, end), tone, flags);
+        if (flags & 16) list = true;
+        offset = end;
+      }
+      html += text(value.slice(offset));
+      const cls = 'source-line' + (list ? ' source-list' : '') + (headings.has(i) ? ' source-heading' : '');
+      // Render supplements below the line, retaining every U+FFFC placeholder.
+      const details = sourceDetails(value, calculations.get(i), links.get(i));
+      const grids = tables.get(i)?.map(sourceTable).join('') || '';
+      return `<p id="source-${i + 1}" class="${cls}" data-no="${i + 1}">${html}</p>` + details + grids + fileRows(files.get(i), true);
+    }).join('');
+    return `<section id="source">
+      <header><h2>本月原文${title ? '　·　' + text(title) : ''}</h2><a href="#month">回到月历 ↑</a></header>
+      ${index ? `<div class="source-index" role="navigation" aria-label="原文目录">${index}</div>` : ''}
+      ${rows}
+    </section>`;
   }
 
   function followRows(task) {
@@ -97,7 +192,8 @@
     </section>`;
   }
 
-  function taskRow(task, {projects, categories, files}) {
+  function taskRow(task, scope) {
+    const {projects, categories, files} = scope;
     const project = task.project && projects.get(task.project);
     const projectColor = color(project?.color);
     const priority = color(task.color);
@@ -111,7 +207,7 @@
       ? `${start} – ${end < start ? '次日 ' : ''}${end}`
       : start || (end ? '至 ' + end : '未定时');
     const metadata = [
-      task.done ? '✅ 已完成' : '□ 未完成',
+      task.done === true ? '✅ 已完成' : task.done === false ? '□ 未完成' : '完成状态未记录',
       task.follow && `↩︎ 待跟进 ${text(task.followDate)}`,
       urgent && `<b class="urgent">${urgent}</b>`,
       modes.get(task.mode),
@@ -122,7 +218,8 @@
       repeated && (task.seriesException ? '重复事项 · 此次已调整' : '重复事项'),
       task.due && '截止 ' + text(task.due).replace('T', ' '),
       task.done && (PhiDate.isDate(task.completedOn) ? '完成日 ' + task.completedOn : '完成日未记录'),
-      task.done && task.completedAt && '勾选完成于 ' + text(task.completedAt).replace('T', ' ')
+      task.done && task.completedAt && '勾选完成于 ' + text(task.completedAt).replace('T', ' '),
+      originLink(task, scope)
     ];
     return `<li><span class="time">${span}</span>
       <div><strong class="${priority}">${text(task.title) || '无标题事项'}</strong>
@@ -142,19 +239,19 @@
   }
 
   function dayRow(day, scope, weekStage) {
-    const { iso, entry, tasks, labels, weekday, filled } = day;
+    const { iso, entry, tasks, labels, weekday, filled, runGap } = day;
     const currentStage = stage(labels);
+    const run = entry.run === 'yes' ? '已跑步' : entry.run === 'no' ? '未跑步' : '';
     const details = [
       entry.wake && '起床 ' + text(entry.wake),
-      entry.run === 'yes' && '已跑步',
-      entry.run === 'no' && '未跑步',
+      Number.isInteger(runGap) && runGap > 0 ? `未跑第 ${runGap} 天` : run,
       entry.recovery && '恢复日'
     ].filter(Boolean);
     // Sort only the month-local buckets. Untimed entries keep their input order.
     tasks.sort((a, b) => (a.start || '24:00').localeCompare(b.start || '24:00'));
     return `<article id="day-${iso}">
       <header><h3><time datetime="${iso}">${shortDate(iso)}</time> 周${weekdays[weekday]}</h3>
-      ${filled ? '<span>日评 ' + stars(entry) + '</span>' : '<span class="muted">无记录</span>'}${counts(labels)}</header>
+      ${filled ? '<span>日评 ' + stars(entry) + '</span>' : '<span class="muted">无记录</span>'}${counts(labels)}${originLink(entry, scope)}</header>
       ${currentStage !== weekStage ? `<p class="stage">${currentStage || '未设阶段'}</p>` : ''}
       ${details.length ? `<p class="habits">${details.join('　·　')}</p>` : ''}
       ${note(entry.note)}
@@ -173,7 +270,7 @@
     return `<section>
       <div class="week">
         <header><h2>${shortDate(start)} – ${shortDate(end)}${years}</h2>
-          <span>周评 ${stars(entry)}</span><a href="#month">回到月历 ↑</a></header>
+          <span>周评 ${stars(entry)}</span>${originLink(entry, scope)}<a href="#month">回到月历 ↑</a></header>
         ${heading ? `<p class="stage">${heading}</p>` : ''}
         ${note(entry.note)}
       </div>
@@ -240,20 +337,24 @@
       );
       const filled = Boolean(bucket.tasks.length || bucket.minutes !== null || entry.note || entry.rating || entry.extra ||
         entry.wake || entry.run || entry.recovery || adjusted);
+      // A run gap may start before this month. Only its count enters the copy.
+      const runGap = globalThis.PhiRunGap?.days(state, date);
       const day = { iso: date, monday, weekday: PhiDate.diff(date, monday), entry, ...bucket,
-        filled, labels, baseLabels };
+        filled, labels, baseLabels, runGap };
       if (!weeks.has(monday)) weeks.set(monday, []);
       weeks.get(monday).push(day);
       return day;
     });
 
-    const scope = {projects, categories: state.categories, files: filesForMonth(state.files, days)};
-    return `<!DOCTYPE html>
+    const source = state.sources && Object.hasOwn(state.sources, prefix)
+      ? PhiArchiveData.month(state, iso).sources?.[prefix] : undefined;
+    const scope = {projects, categories: state.categories, files: filesForMonth(state.files, days), source, prefix};
+    const html = `<!DOCTYPE html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="format-detection" content="telephone=no">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
 <title>${title} · Φιλοσοφία 月度归档</title>
 <style>${styles}</style>
 </head><body>
@@ -265,6 +366,7 @@
       <p>共 ${totals.tasks} 项　·　已完成 ${totals.done} 项　·　待跟进 ${totals.follow} 项</p>
       <p>本人投入　${totals.recordedDays ? `${totals.minutes} 分钟（实记 ${totals.recordedDays} 天）` : '未记录'}</p>
       <p class="muted">只读副本　·　月历中绿色日期有记录</p>
+      ${source ? `<a href="#source">本月原文（${source.lines.length} 行）</a>` : ''}
     </div>
     ${calendar(days)}
   </div>
@@ -278,8 +380,11 @@
   </aside>
   ${monthReview(state.reflections?.['month-' + prefix], dates)}
   ${Array.from(weeks.values(), group => weekSection(group, state.weekly, scope)).join('')}
+  ${sourceSection(source)}
   <footer>Φιλοσοφία　/　${title}　<a href="#month">回到月历 ↑</a></footer>
 </main></body></html>`;
+    globalThis.PhiArchive3?.portable?.(html);
+    return html;
   }
 
   const styles = `
@@ -321,7 +426,23 @@ li+li{border-top:1px dashed var(--rule);margin-top:.85rem}
 strong{white-space:pre-wrap;font-size:1.05rem}.meta{margin-top:.25rem;gap:.15rem .85rem}.urgent{color:#9d431f}
 .blue{background:#e0edfd}.pink{background:#fbe4ec}.orange{background:#fcebd5}.purple{background:#ece6fa}.mint{background:#dbf1e7}
 strong:not(.none),.tag{padding:.1em .3em;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-footer{padding-top:2rem;text-align:center}
+#source header{margin-bottom:1rem}
+.source-index{display:flex;flex-wrap:wrap;gap:.45rem 1rem;font-size:.9rem;margin-bottom:1rem}
+.source-line{position:relative;padding-left:3.4rem;min-height:1.65em;white-space:pre-wrap;white-space:break-spaces;scroll-margin-top:1rem}
+.source-line::before{content:attr(data-no);position:absolute;left:0;width:2.7rem;text-align:right;color:var(--soft);font-size:.78em;line-height:2.1}
+.source-line:target{background:#eaf0e7;outline:2px solid var(--pine)}
+.source-list{padding-left:4.4rem}
+.source-heading{border-top:1px solid var(--rule);margin-top:1rem;break-after:avoid}
+#source .files,.source-details{margin:.35rem 0 .85rem 3.4rem}
+.source-details{border-left:2px solid #b9d1c1;padding-left:.8rem;font-size:.9rem;break-before:avoid}
+.source-details p{break-inside:avoid}.source-details p+p{margin-top:.3rem}
+.source-details b{color:var(--pine);margin-right:.35rem}.source-details bdi{white-space:pre-wrap}
+.source-address{display:block;color:var(--soft);direction:ltr;-webkit-user-select:all;user-select:all}
+.source-table{overflow-x:auto;margin:.35rem 0 1rem 3.4rem;font-size:.9rem}
+.source-table table{width:100%;border-collapse:collapse}
+.source-table caption{text-align:left;color:var(--pine);font-weight:600;padding-bottom:.25rem}
+.source-table td{border:1px solid var(--rule);vertical-align:top;padding:.35rem .6rem;min-width:6rem;white-space:pre-wrap;white-space:break-spaces}
+footer{padding-top:2rem;text-align:center}footer a{white-space:nowrap}
 @media(max-width:680px){
   main{margin:0}.cover,li{grid-template-columns:minmax(0,1fr)}li{gap:.15rem}
   article,.week{padding:.9rem .5rem}header{gap:.2rem .75rem}.counts{flex-basis:100%}
@@ -329,14 +450,17 @@ footer{padding-top:2rem;text-align:center}
 }
 @media screen and (max-width:480px){
   .files dl div{display:block}.files dd{font-size:.82rem;color:var(--soft)}.files dl div+div{margin-top:.4rem}
+  .source-table{margin-left:0}
 }
 @page{margin:15mm}
 @media print{
   body,main{background:white;font-size:10pt;margin:0;padding:0;box-shadow:none;max-width:none}
-  .cover{display:block}nav,.cover .muted,a{display:none}article:target{outline:none;background:none}
+  .cover{display:block}nav,.cover .muted,a,.source-index{display:none}article:target,.source-line:target{outline:none;background:none}
   h1{font-size:25pt;margin:.25em 0}aside,section{margin:1em 0}article{padding:.65em}
   header,.week{break-after:avoid}li,.week,aside{break-inside:avoid}
-  strong,.tag,.week{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .source-table{overflow:visible;margin-left:0}.source-table table{table-layout:fixed}
+  .source-table td{min-width:0;padding:.2em}.source-table tr{break-inside:avoid}
+  strong,.tag,.week,.source-line span{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }`;
 
   globalThis.PhiArchive = Object.freeze({ month });

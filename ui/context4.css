@@ -1,0 +1,61 @@
+.c4-sources,.c4-months{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
+.c4-sources{margin:0 0 12px;justify-content:space-between}
+.day-panel>.c4-sources{margin:12px 0 0}
+.c4-months{font-variant-numeric:tabular-nums;color:#4d655b;gap:3px}
+.c4-months span{font-size:.8rem;margin:0 5px 0 0;white-space:nowrap}
+.c4-months button,.c4-sources .o4-entry{min-height:34px;padding:5px 9px;font-size:.81rem;border-radius:9px;white-space:nowrap}
+.c4-months button{background:var(--soft);color:var(--pine);font-weight:550}
+.c4-months button.active{background:var(--pine);color:#fff}
+@container device (max-width:760px){
+ .c4-months button,.c4-sources .o4-entry{min-height:40px}
+ .c4-months button{padding-inline:7px}
+ .day-panel>.c4-sources{margin-top:9px}
+}
+.diary .card-head{flex-wrap:wrap}
+.mini-log .record-sources{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px;color:var(--muted);font-size:.76rem;font-variant-numeric:tabular-nums}
+.record-sources .hstack{margin-inline-start:auto;flex-wrap:wrap}
+.mini-log .record-sources button{min-height:44px;color:var(--pine)}
+.mini-log .record-sources button::before{display:none}
+.task .symbols{max-width:calc(100% - 6px);flex-wrap:wrap}
+.task-origin{display:inline-flex;flex:none}
+.task-origin>button{
+  min-height:36px;min-width:40px;padding:4px 6px;gap:4px;border-radius:8px;
+  color:var(--pine);font-size:.77rem;line-height:1.4;white-space:nowrap
+}
+@container device (max-width:720px){
+  .task-origin>button{min-height:44px;min-width:44px;padding-inline:4px}
+}
+@container device (max-width:395px){
+  .task.timed>.task-main:has(+.task-origin){flex-wrap:wrap;gap:2px}
+  .task.timed>.task-main:has(+.task-origin) .row-time{flex-flow:row wrap;align-items:baseline;max-width:100%;gap:0 4px}
+  .task.timed>.task-main:has(+.task-origin) .row-time small::before{content:"– "}
+  .task.timed>.task-main:has(+.task-origin) .task-copy{flex-basis:100%}
+}
+@container device (max-width:760px){
+  .task-origin+.task-more{margin-inline-end:0}
+}
+@container device (max-width:415px){
+  .c4-months button{padding-inline:3px;min-width:32px;font-size:.79rem}
+  .c4-months span{margin-right:0}
+  .c4-sources .o4-entry{padding-inline:7px}
+  .c4-sources .o4-entry .ic{display:none}
+}
+.record-run-days{font-variant-numeric:tabular-nums;color:var(--pine)}
+.diary .record-run-days{text-align:right;font-size:.8rem}
+.mini-log .record-run-cycle{min-height:44px;flex-wrap:wrap;align-content:center;gap:0 4px;line-height:1.3}
+.mini-log .record-run-days{flex-basis:100%;min-width:0;font-size:.94em}
+
+/* Month view keeps the task count, with a separate cue for the running record. */
+.c4-gap-key,.c4-gap-short{display:none}
+.c4-gap,.c4-gap-detail{font-variant-numeric:tabular-nums;color:#79511f}
+.c4-gap{align-self:flex-start;font-size:.7rem;font-weight:550;line-height:1.5;padding:0 4px;border-radius:5px;background:#faf1df;max-width:100%}
+.c4-gap-detail{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:.83rem}
+@container device (max-width:1023px){
+  .c4-gap-long{display:none}
+  .c4-gap-short{display:inline}
+  .c4-gap-key{display:block;margin-top:8px;color:#79511f;font-size:.78rem}
+}
+@container device (max-width:720px){
+  .day-block .c4-gap{align-self:center;padding:0 2px;font-size:.675rem;line-height:1.36}
+  .day-block:has(.c4-gap) .cal-total:empty{display:none}
+}

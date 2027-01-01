@@ -10,88 +10,104 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Φιλοσοφία · 个人日程测试</title>
+  <script src="./core/offline.js" integrity="sha256-RgAJyFGWXHItfAFaLUFqZBE+0V0loNlLBEjsLSoOCd4="></script>
+  <title>Φιλοσοφία · 个人日程</title>
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/app-180.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./ui/effort.css">
-  <link rel="stylesheet" href="./ui/periods.css">
-  <link rel="stylesheet" href="./ui/welcome.css">
-  <link rel="stylesheet" href="./ui/cloud.css">
-  <link rel="stylesheet" href="./ui/catalog.css">
-  <link rel="stylesheet" href="./ui/repeat.css">
-  <link rel="stylesheet" href="./ui/plans.css">
-  <link rel="stylesheet" href="./ui/library3.css">
-  <link rel="stylesheet" href="./ui/follow3.css">
-  <link rel="stylesheet" href="./ui/reflection.css">
-  <link rel="stylesheet" href="./ui/timeline.css">
-  <link rel="stylesheet" href="./ui/find3.css">
-  <link rel="stylesheet" href="./ui/files.css">
-  <link rel="stylesheet" href="./ui/archive3.css">
-  <link rel="stylesheet" href="./ui/workspace.css">
-  <script defer src="./core/dates.js"></script>
-  <script defer src="./core/work.js"></script>
-  <script defer src="./core/vault.js"></script>
-  <script defer src="./core/watch.js"></script>
-  <script defer src="./core/schema.js"></script>
-  <script defer src="./core/cloud-box.js"></script>
-  <script defer src="./core/cloud-merge.js"></script>
-  <script defer src="./core/cloud-transport.js"></script>
-  <script defer src="./core/cloud.js"></script>
-  <script defer src="./core/archive.js"></script>
-  <script defer src="./core/offline.js"></script>
-  <script defer src="./core/sample.js"></script>
-  <script defer src="./core/catalog.js"></script>
-  <script defer src="./core/repeat-dates.js"></script>
-  <script defer src="./core/repeat-tasks.js"></script>
-  <script defer src="./core/repeat-schema.js"></script>
-  <script defer src="./core/repeat.js"></script>
-  <script defer src="./core/plans.js"></script>
-  <script defer src="./core/library3.js"></script>
-  <script defer src="./core/follow3.js"></script>
-  <script defer src="./core/timeline.js"></script>
-  <script defer src="./core/reflection.js"></script>
-  <script defer src="./core/find3.js"></script>
-  <script defer src="./core/files-meta.js"></script>
-  <script defer src="./core/files-crypto.js"></script>
-  <script defer src="./core/files-store.js"></script>
-  <script defer src="./core/files-import.js"></script>
-  <script defer src="./core/files-sync.js"></script>
-  <script defer src="./core/files-tiff.js"></script>
-  <script defer src="./core/files-preview.js"></script>
-  <script defer src="./core/files.js"></script>
-  <script defer src="./core/archive3-files.js"></script>
-  <script defer src="./core/archive3-preview.js"></script>
-  <script defer src="./core/archive3-structured.js"></script>
-  <script defer src="./core/archive3.js"></script>
-  <script defer src="./ui/icons.js"></script>
-  <script defer src="./ui/scenery.js"></script>
-  <script defer src="./ui/common.js"></script>
-  <script defer src="./ui/planner.js"></script>
-  <script defer src="./ui/editors.js"></script>
-  <script defer src="./ui/manage.js"></script>
-  <script defer src="./ui/periods.js"></script>
-  <script defer src="./ui/welcome.js"></script>
-  <script defer src="./ui/cloud.js"></script>
-  <script defer src="./ui/catalog.js"></script>
-  <script defer src="./ui/repeat.js"></script>
-  <script defer src="./ui/plans.js"></script>
-  <script defer src="./ui/library3.js"></script>
-  <script defer src="./ui/follow3.js"></script>
-  <script defer src="./ui/reflection.js"></script>
-  <script defer src="./ui/timeline.js"></script>
-  <script defer src="./ui/find3.js"></script>
-  <script defer src="./ui/files.js"></script>
-  <script defer src="./ui/archive3.js"></script>
-  <script defer src="./ui/workspace.js"></script>
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css" integrity="sha256-nIOt6jJ7y+Gs8xs39SWcoJvECV8y+RGPEfLvksBm9KI=">
+  <link rel="stylesheet" href="./ui/effort.css" integrity="sha256-bI8ol2cdVfNUHFezlUVOb4AfC5oc1d+YRLfG0FaODVw=">
+  <link rel="stylesheet" href="./ui/periods.css" integrity="sha256-Bmhynmudz0bethHS4AI87VNAT3KheZ8zWJXtJ3yaP7I=">
+  <link rel="stylesheet" href="./ui/welcome.css" integrity="sha256-JKkmJ4Aaa9W4vBuV8wSqg1s6KYwwoQWXPRGhy7XeBHE=">
+  <link rel="stylesheet" href="./ui/cloud.css" integrity="sha256-/kpPj7EdQ2UwOcwTlL118rBq7aOD7XwCmQi00Jl8Fn0=">
+  <link rel="stylesheet" href="./ui/catalog.css" integrity="sha256-3r7uNZzPzMtwBDZCecWP5H4Xw90akHYrVGowrjJCc9E=">
+  <link rel="stylesheet" href="./ui/repeat.css" integrity="sha256-dnl9MDa1T78velZplw4nhIJNJ1NPY30wZAnyPVU2gAc=">
+  <link rel="stylesheet" href="./ui/plans.css" integrity="sha256-Klel+2wUf9slM/vTMz8AWb39wUH8fzkapYxGB5cj2SM=">
+  <link rel="stylesheet" href="./ui/library3.css" integrity="sha256-Kq6VUEwUA9Oe0IxWVxHuY+ar/iSCsmZaoURuYJm9nSg=">
+  <link rel="stylesheet" href="./ui/follow3.css" integrity="sha256-EQg3BDNM53g+yeHv5eyxUSEhU+lageUfSCuHtHjs3D0=">
+  <link rel="stylesheet" href="./ui/reflection.css" integrity="sha256-MJ94zAHtY7woyP67SBqkrvQzckljxWzifzOdqg8Hmlk=">
+  <link rel="stylesheet" href="./ui/timeline.css" integrity="sha256-BwZ9hzA0b8Ka3tbjJPe18+oxcuUp06R9gQ8oyM082jQ=">
+  <link rel="stylesheet" href="./ui/find3.css" integrity="sha256-4bQDBiEXU/IWmZ0s8yrZWRxPWPWwEWCktwf/KAOCuIk=">
+  <link rel="stylesheet" href="./ui/files.css" integrity="sha256-L28UntOVK5/VGnlZFoMQ1mfrIxTJwPvIn4cK9MWfguY=">
+  <link rel="stylesheet" href="./ui/archive3.css" integrity="sha256-IMOPMn4jM7fCzOMfQ7iUB2jiM/HYXM+w7lPCShRZrCk=">
+  <link rel="stylesheet" href="./ui/workspace.css" integrity="sha256-zZt3Eq0/AVS3DutSOOpbMxgd1V9T69ntCYIxLc5p8+0=">
+  <link rel="stylesheet" href="./ui/context4.css" integrity="sha256-EftUcNItwH0diUr4kHmXrGO/UrCYdvWC8FBDbjftCgw=">
+  <link rel="stylesheet" href="./ui/origin4.css" integrity="sha256-p8LYOyCc6eloQ9vRBkNkc5bhB+KPLeN+uuAmgpbffxI=">
+  <link rel="stylesheet" href="./ui/origin4-text.css" integrity="sha256-BPLeQzujkFHZDc0Fa5F80McPgcxA6A9QgsIPkcciHPI=">
+  <link rel="stylesheet" href="./ui/origin4-related.css" integrity="sha256-ew9I6jaGH9mkQrwFlFeHNP9O/JqTih0NqEn4lBgv6bc=">
+  <link rel="stylesheet" href="./ui/origin4-nav.css" integrity="sha256-gmApCNd0HlK8e9iVnw+ZFEIqv7tHVAlrguUPP8/CFtU=">
+  <script defer src="./core/dates.js" integrity="sha256-yWgPmDgJwfHS4LKHERAo1ajH8sFs5BqcUbOBMzToeAE="></script>
+  <script defer src="./core/run-gap.js" integrity="sha256-xxy3sehXTe0Dry63V1a1wHJgnHUIWhl2oUO4XodckAs="></script>
+  <script defer src="./core/origin4.js" integrity="sha256-lf4zY2OOFt0CY4S3xyKMtUz9CQ4wCPvVWHyF1vvHQSw="></script>
+  <script defer src="./core/origin4-search.js" integrity="sha256-/KEVW+fNn0kwtoMt0K0UFGv2XWx1i4bkCW7y094CZnI="></script>
+  <script defer src="./core/origin4-relations.js" integrity="sha256-j5tWBEuHYxsPQMkDhL+woVhHvkiPTls7WZYzpPsdfUc="></script>
+  <script defer src="./core/work.js" integrity="sha256-8usaTl61r1aDwEuxj/ATapSAo/II0U6iiOJ1LvoCofw="></script>
+  <script defer src="./core/vault.js" integrity="sha256-TPGzyIUyFSGASViIA87FJW6crS7fP9UX1GCnk+cxhwI="></script>
+  <script defer src="./core/watch.js" integrity="sha256-XmyWylzPbaCF1YNy9XNUzOWqKCZsI3/tdtBJYvgJf/Q="></script>
+  <script defer src="./core/schema.js" integrity="sha256-fI9zMlNzmGMeqNGQ3Kjq/wYDlocc5Idadnd3Xj/GNsU="></script>
+  <script defer src="./core/cloud-box.js" integrity="sha256-iswi44B/4PiWMc22qFNfgQ6iyujVoVl4Qc1aTBIc45E="></script>
+  <script defer src="./core/merge4-provenance.js" integrity="sha256-qExZZ5Ms269uIHP5vOk3iz/7g59ll/Gqd+EphH7SouI="></script>
+  <script defer src="./core/merge4-sources.js" integrity="sha256-2J6EtZZj9HJXatqDKVaHDZgQiQ+qBmy4AUgXM7Jb7o0="></script>
+  <script defer src="./core/cloud-merge.js" integrity="sha256-1yjntY7t+ZC2RJm4O4JDlgK66HFsU/JpHiHZLov7goY="></script>
+  <script defer src="./core/cloud-transport.js" integrity="sha256-f4aJSj1b0yADdgqFbzx1LNxcNmsUIGoJB7z9kKPYHB4="></script>
+  <script defer src="./core/cloud.js" integrity="sha256-igBTkrV1TSRXZikBCYvfG/1D2yabA7Sx8NhCCXwCc9E="></script>
+  <script defer src="./core/archive.js" integrity="sha256-ctkxczs56d+GbLfP7PQp96cd/1dy+RJC6Xk5NSxEEnQ="></script>
+  <script defer src="./core/sample.js" integrity="sha256-ZafDYVFH96nzjA47YUfye38PCxIK2adpMQ4yRF7QfRs="></script>
+  <script defer src="./core/catalog.js" integrity="sha256-FbSAmwDzhCF1GKACdJLlIX0XIsbX39Ps6mIdQFsPoA0="></script>
+  <script defer src="./core/repeat-dates.js" integrity="sha256-Fn8HZBAHFXe4fQKh6tCu6jCbX2YrWnADKrtkvltott0="></script>
+  <script defer src="./core/repeat-tasks.js" integrity="sha256-/PRn7gCqCmuL+PXWRxbLQpfE/Dl36T3kwTolCmp0hiU="></script>
+  <script defer src="./core/repeat-schema.js" integrity="sha256-jDkdJywrzTVjAFAXp+psf4aysZVEKi63yK9I/lF4w/s="></script>
+  <script defer src="./core/repeat.js" integrity="sha256-VsIEcX2kr/rwlH5VhWuBwBJzqxAO1HhduLcAVP3Mr3w="></script>
+  <script defer src="./core/plans.js" integrity="sha256-Hu+D9RByTI2oAjHGsSVmfe1U/iSEPocZBLMyURfLe80="></script>
+  <script defer src="./core/library3.js" integrity="sha256-D3HHZsAoRh3HTld5HlcBsxzSNyRPbvgnPBfx/oiOtIM="></script>
+  <script defer src="./core/follow3.js" integrity="sha256-dVLNBC7iu513aS+n1lVwg55NJxwqOptPqoLqF+mMpI0="></script>
+  <script defer src="./core/timeline.js" integrity="sha256-1uhsrXbxhGwjMcUQu1srS6Pqm8DMIkTWiNMw0sojPp0="></script>
+  <script defer src="./core/reflection.js" integrity="sha256-lDmQgtMPJ/dIrqAyvKPIdJFfCxJmZG5fOMvqnlMO+i4="></script>
+  <script defer src="./core/find3.js" integrity="sha256-FZ1CNODzwvvKdLrxJgQ623i7Sesb+FKVpv1IiNIRPCs="></script>
+  <script defer src="./core/files-meta.js" integrity="sha256-R+zINuEr35PDc0NCPCR3V4Ci65e6hQQe3GlKdJqM+Eo="></script>
+  <script defer src="./core/files-crypto.js" integrity="sha256-WEq3SGLnP6UJ0ZsayKUmU7gju9Ui2mQlynK4j/N7OHo="></script>
+  <script defer src="./core/files-store.js" integrity="sha256-wKypXdWCTjJsuaw1fDXcxC93LhB8OODN1TE/o2WDolo="></script>
+  <script defer src="./core/files-import.js" integrity="sha256-ay8VYs4V2sJ13lnHe4U7DNObzkl93UHYwFEHcwoB7DU="></script>
+  <script defer src="./core/files-sync.js" integrity="sha256-ciPq8XRt9FfpFFguRJ+pcK0TT6uoq3wOFhgKh1GLhPg="></script>
+  <script defer src="./core/files-tiff.js" integrity="sha256-nQZnLE3+UwMBhGG5PjiAK48DvIt3DCrMZBaP00h8S5w="></script>
+  <script defer src="./core/files-preview.js" integrity="sha256-m5HQEXFeJ5x8PulT0ANugnjviPLoS6/rsnCvIRsuYgc="></script>
+  <script defer src="./core/files.js" integrity="sha256-YozPdSpfsxpOmHk2P3De6Ge2YO3oEpypsQ7s/cgXHFs="></script>
+  <script defer src="./core/archive3-files.js" integrity="sha256-sGwWKVttwk2e/F0n/tROstgXWVvjUiuqH3XQk5SzzDw="></script>
+  <script defer src="./core/archive3-preview.js" integrity="sha256-CjP3RML87yiJkB4RsBArcE2O24+Bq6ZDLctFFzIokIQ="></script>
+  <script defer src="./core/archive3-structured.js" integrity="sha256-3bGdFjnW/oQAu/scnGIMBzhd7e3fknLdx/S1TOFhW/I="></script>
+  <script defer src="./core/archive3.js" integrity="sha256-ew5F/6mqT/qbGP5efa7gWh8oiNk66yKVl6spPfEj8hA="></script>
+  <script defer src="./ui/icons.js" integrity="sha256-rcACuggGhjtkURyTURH+8LowhSiAy1XdEnoPX2gdIqw="></script>
+  <script defer src="./ui/scenery.js" integrity="sha256-Co6xDpgMsN91HYo7iDOcQ9jbiiSDJASxWWk2HdcwPO4="></script>
+  <script defer src="./ui/common.js" integrity="sha256-ZhUgnQFE/tnke+DpQT55xzz0wZn5bODcuZzlXbUlz5U="></script>
+  <script defer src="./ui/planner.js" integrity="sha256-jhF+dD+iN/PCg4XGjapzIkbStxFiADWrfEYI8vNlpAw="></script>
+  <script defer src="./ui/editors.js" integrity="sha256-Qx7dLWFE54LmhrIp2bbMGGqAlyMmw8r3q4b6aqB+S/8="></script>
+  <script defer src="./ui/manage.js" integrity="sha256-fnllPLB9P9bih2T00M00nEYG4AwrxgJShXtv9/i+RtE="></script>
+  <script defer src="./ui/periods.js" integrity="sha256-W69FQ1chBct4mMZq+zZmaZYohnNiqkGP9n0hmpieLzQ="></script>
+  <script defer src="./ui/welcome.js" integrity="sha256-qoIK9iYG5IALyFX2xGTTCtIJG98x35pkX3BDmhLPzsI="></script>
+  <script defer src="./ui/cloud.js" integrity="sha256-MpHYnae9GmmR288BUFVNyD3LGn2X3YWdIradXTUD1ZU="></script>
+  <script defer src="./ui/catalog.js" integrity="sha256-HN9SbteQL/5u1lH+KdH0s0GUxrvF/3iknPfD3Z/1Dq0="></script>
+  <script defer src="./ui/repeat.js" integrity="sha256-58i8MpBmaFnJbE+RNc/+k+/y5+sUGN49RpKWnqyY744="></script>
+  <script defer src="./ui/plans.js" integrity="sha256-PumkOujm77Yu+cr+YBjoe1TI8vs1+s+zcXc3kDYaBQA="></script>
+  <script defer src="./ui/library3.js" integrity="sha256-dNXCjfWdlRtBkUJF1ytjRNwDvsExkqXKEg8ZFnQqJG4="></script>
+  <script defer src="./ui/follow3.js" integrity="sha256-d6BC9+k9gYiUNz9eFmQpeu6cb4pOG/hr7BtwHYLhl+4="></script>
+  <script defer src="./ui/reflection.js" integrity="sha256-h7UPaT+S5Dk5BgKEtkihd6GCYjwcGIH/38OanagZI34="></script>
+  <script defer src="./ui/timeline.js" integrity="sha256-rMmRrjULWgUgNjm0CVIvaQDkSBeL/Z+1oKLb2iuSXWQ="></script>
+  <script defer src="./ui/find3.js" integrity="sha256-1LDbE1x420fvTxunBEGgTr+1ZHnHwuC8b5swMN4vhgg="></script>
+  <script defer src="./ui/files.js" integrity="sha256-t3pRdx7C55j96C8sXEJWchTagX54IAaRPDOxwkmELCA="></script>
+  <script defer src="./ui/archive3.js" integrity="sha256-WfEsiHV0S8Rs7ehslTpAQAEIakJgck+jzrbe4sJX8MU="></script>
+  <script defer src="./ui/context4.js" integrity="sha256-QSf1HWAyu0d9vQL9FOGrKzdr0XiMxnJ0t0Ya9GLhQs0="></script>
+  <script defer src="./ui/origin4-text.js" integrity="sha256-YMYOyzqoUT5J984hM5caFT3cwJb5BX0euBQ0vJKh1bo="></script>
+  <script defer src="./ui/origin4-related.js" integrity="sha256-AvI274FTHIS7pB6e/IhJqUHk2+2LLY0jUMUVafDKnI8="></script>
+  <script defer src="./ui/origin4-nav.js" integrity="sha256-ROXKwp0B+2pDyZY1quErvpTpUH66BQgxv6hWnFHGs9o="></script>
+  <script defer src="./ui/origin4.js" integrity="sha256-LkTfkNAYtdIlJjfRWSwskWUllApgBRqm+Oly0ko/A3c="></script>
+  <script defer src="./ui/workspace.js" integrity="sha256-PPEaTqHHER+AkR2InepL+qm0OJUY23fNdeQJdyD0HKg="></script>
+  <script defer src="./app.js" integrity="sha256-6aWFxkREHzeEZeZ8FDrTlCbe90Zq364z/7N3aIgFBLo="></script>
 </head>
 <body>
   <div id="preview"></div>
   <div id="device">
     <div id="surface">
-      <div id="app"><div class="boot"><img width="54" height="54" src="./assets/brand.svg" alt=""><strong>Φιλοσοφία</strong><span>正在检查设备…</span><noscript>请启用 JavaScript 后重试。</noscript></div></div>
+      <div id="app"><div class="boot"><img width="54" height="54" src="./assets/brand.svg" alt=""><strong>Φιλοσοφία</strong><span>正在打开日程…</span><a href="./index.html">重新载入</a><noscript>请启用 JavaScript 后重试。</noscript></div></div>
       <div id="overlay"></div>
       <div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>

@@ -1,4 +1,4 @@
-// Synthetic board pilot. No storage, transport or key cache.
+// Personal snapshots use their own derived key and context. Pairing stays compatible.
 (() => {
   'use strict';
 
@@ -7,10 +7,12 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
   const pairAAD = encoder.encode('Philosophia|pair|1519929841|1');
-  const boardAAD = encoder.encode('Philosophia|test|1519929841|state/board.json|1');
-  const gzipAAD = encoder.encode('Philosophia|test|1519929841|state/board.json|2|gzip');
+  const salt = encoder.encode('Philosophia|1519929841|personal|1');
+  const info = encoder.encode('Philosophia|personal|state/personal.json|AES-256-GCM');
+  const boardAAD = encoder.encode('Philosophia|personal|1519929841|personal|state/personal.json|1');
+  const gzipAAD = encoder.encode('Philosophia|personal|1519929841|personal|state/personal.json|2|gzip');
   const pairFormat = 'philosophia-pair';
-  const boardFormat = 'philosophia-test-board';
+  const boardFormat = 'philosophia-personal-board';
   // Both versions have the same ASCII header size, IV length and 16-byte GCM tag.
   const header = JSON.stringify({format: boardFormat, version: 1, iv: '0'.repeat(16), ciphertext: ''}).length;
   const capacity = Math.floor((limit - header) / 4) * 3 - 16;
@@ -18,8 +20,8 @@
   const aes = {name: 'AES-GCM', length: 256};
   const messages = {
     pair: '配对文件无效或密码不正确。',
-    integrity: '测试看板或密钥未通过验证。',
-    too_large: '文件超出测试同步的大小限制。'
+    integrity: '日程或密钥未通过验证。',
+    too_large: '日程超出同步容量。'
   };
   class BoxError extends Error {
     constructor(code) {
@@ -182,7 +184,7 @@
     return verifiedText(state,rev,receipts,count,secret);
   }
   function verifiedText(state,rev,receipts,count,secret) {
-    check(Object.hasOwn(state, 'settings') && Object.hasOwn(state.settings, 'sample') && state.settings.sample === true);
+    check(Object.hasOwn(state, 'settings') && Object.hasOwn(state.settings, 'sample') && typeof state.settings.sample === 'boolean');
     // PhiSchema preserves arbitrary extension fields. Keep access data out
     // of those fields and out of free-form notes, on both read and write.
     const json = JSON.stringify(count ? {state, rev, receipts} : {state, rev});
@@ -199,30 +201,41 @@
       return state;
     } catch { throw new BoxError('integrity'); }
   }
-  // Snapshot synchronously. Only the opt-in sync path can upgrade an
-  // oversized packet. The original seal() contract stays v1-only.
+  // The historical library benefits from compression before encryption.
+  // Keep the v1 path for small packets and uncompressed call sites.
   async function prepare(data, secret, allowGzip) {
     const json = boardJSON(data, secret);
     const maximum = allowGzip ? maxPlain : capacity;
     checkSize(json.length, maximum);
     const raw = encoder.encode(json);
-    if (raw.length <= capacity) return {version: 1, raw};
+    const canCompress=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
+    if (raw.length <= capacity && (!allowGzip || !canCompress || raw.length < 131072))return {version:1,raw};
     try {
       checkSize(raw.length, maximum);
-      if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') {
+      if (!canCompress) {
         throw new BoxError('too_large');
       }
-      return {version: 2, raw: await gzip(raw, false)};
+      const packed=await gzip(raw,false);
+      if(raw.length<=capacity&&packed.length>=raw.length){
+        packed.fill(0);
+        return {version:1,raw:raw.slice()};
+      }
+      return {version:2,raw:packed};
     } finally { raw.fill(0); }
+  }
+  async function personalKey(secret,usage) {
+    const root=await importKey(decode(secret,32),'HKDF','deriveKey');
+    return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info},root,aes,false,[usage]);
   }
   async function sealBoard(secret, data, allowGzip) {
     try {
       check(typeof secret === 'string' && secret.length === 44);
+      check(data.state?.settings?.sample === false);
       const {version, raw} = await prepare(data, secret, allowGzip);
       try {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const box = {format: boardFormat, version, iv: encode(iv), ciphertext: ''};
-        const key = await importKey(decode(secret, 32), aes, 'encrypt');
+        const key = await personalKey(secret,'encrypt');
         const encrypted = await crypto.subtle.encrypt(params(iv, version === 2 ? gzipAAD : boardAAD), key, raw);
         box.ciphertext = encode(new Uint8Array(encrypted));
         const text = JSON.stringify(box);
@@ -240,9 +253,11 @@
   async function open(secret, text) {
     try {
       const box = envelope(text, boardFormat);
-      const key = await importKey(decode(secret, 32), aes, 'decrypt');
+      const key = await personalKey(secret,'decrypt');
       const data = await decrypt(key, box, box.version === 2 ? gzipAAD : boardAAD, ['state', 'rev'], 'receipts');
+      check(data.state?.settings?.sample === false);
       boardJSON(data, secret);
+      await globalThis.PhiOrigin4?.verifyDigests(data.state);
       return data;
     } catch (error) { throw failure(error, 'integrity'); }
   }

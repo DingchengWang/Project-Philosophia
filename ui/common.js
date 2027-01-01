@@ -35,7 +35,7 @@ ${e(value)}</textarea></label>`;
   const find=(k,id)=>S.data[k].find(x=>x.id===id);
   const proj=id=>find('projects',id);
   const tasksAt=date=>S.data.tasks.filter(t=>t.date===date);
-  const followups=()=>S.data.tasks.filter(t=>t.follow).sort((a,b)=>(a.followDate||'9999').localeCompare(b.followDate||'9999')||a.date.localeCompare(b.date));
+  const followups=()=>S.data.tasks.filter(t=>t.follow&&!globalThis.PhiFollow3?.isHistorical?.(t,D.today(),'followDate')).sort((a,b)=>(a.followDate||'9999').localeCompare(b.followDate||'9999')||a.date.localeCompare(b.date));
   const dueFollow=()=>followups().filter(t=>t.followDate&&t.followDate<=D.today());
   const legendName=k=>{
     const name=({circle:'⭕',cross:'❌'})[k]||colorNames[k]||'';
@@ -57,7 +57,39 @@ ${e(value)}</textarea></label>`;
   const displayMode=mode=>modes[mode]||modes[''];
   const sortTimed=(a,b)=>(a.start||'99').localeCompare(b.start||'99');
   const countNames=()=>S.data.settings.counterNames||['计数 A','计数 B','计数 C'];
-  const mark=(text,color)=>`<span class="highlight c-${color||'none'}">${e(text)}</span>`;
+  // UTF-16 offsets share the source reader's index. Render the recorded
+  // color boundaries while a title and its selected priority are unchanged.
+  const colorIndexes=new WeakMap();
+  function mark(text,color,task){
+    const src=task?.origin&&S.data?.sources?.[task.origin.month];
+    const plain=()=>`<span class="highlight c-${color||'none'}">${e(text)}</span>`;
+    if(!src||!text||!globalThis.PhiOrigin4?.rich)return plain();
+    const line=task.origin.line,body=src.lines[line];
+    const pos=body?.indexOf(text);
+    if(pos==null||pos<0)return plain();
+    let index=colorIndexes.get(src);
+    if(!index){
+      index=new Map();
+      for(const range of src.runs){
+        const n=range[0];
+        if(!index.has(n))index.set(n,[]);
+        index.get(n).push(range);
+      }
+      colorIndexes.set(src,index);
+    }
+    const pieces=[];
+    for(const [n,a,b,tint] of index.get(line)||[]){
+      if(tint==='none'||b<=pos||a>=pos+text.length)continue;
+      const l=Math.max(0,a-pos),r=Math.min(b-pos,text.length);
+      if(!text.slice(l,r).trim())continue;
+      const prev=pieces.at(-1);
+      if(prev&&prev[2]===l&&prev[3]===tint)prev[2]=r;
+      else pieces.push([n,l,r,tint,0]);
+    }
+    if(!pieces.length||pieces[0][3]!==color)return plain();
+    if(pieces.length===1&&pieces[0][1]===0&&pieces[0][2]===text.length)return plain();
+    return `<span class="highlight c-none o4-title">${PhiOrigin4.rich(text,pieces)}</span>`;
+  }
   const uidLabel=(type='')=>`p-${type}-${uid()}`;
   globalThis.Phi={modules:Object.create(null),D,I,S,nav,sizes,colorNames,modes,e,uid,cx,$,$$,key,button,iconBtn,options,input,area,select,tab,check,dateParts,wd,dayText,shortDate,daysOfWeek,asDate,find,proj,tasksAt,followups,dueFollow,colors,stars,starText,empty,head,currentMonth,idk,dateAttrs,fkey,tally,displayMode,sortTimed,countNames,mark,uidLabel,allowedDate,fullShort,legendName};
 })();

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const DB = 'philosophia-phase3-media-1';
+  const DB = 'philosophia-personal-media-1';
   const STORE = 'ciphertext';
   const IV_BYTES = 12;
   const OVERHEAD = 28;
@@ -23,8 +23,11 @@
       bytes.byteLength >= OVERHEAD && bytes.byteLength <= MAX_BYTES;
   }
 
-  function connect() {
-    return new Promise((resolve, reject) => {
+  // Overlapping operations share one open, never a transaction or cancellation signal.
+  let current;
+  function openBatch() {
+    const batch = {users: 0};
+    batch.ready = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB, 1);
       let blocked = false;
       request.onblocked = () => { blocked = true; reject(); };
@@ -34,16 +37,24 @@
         else request.result.createObjectStore(STORE);
       };
       request.onsuccess = () => {
-        if (blocked) request.result.close();
-        else resolve(request.result);
+        const db = request.result;
+        if (blocked) return db.close();
+        db.onclose = db.onversionchange = () => {
+          if (current === batch) current = null;
+          db.close();
+        };
+        resolve(db);
       };
     });
+    return batch;
   }
 
   async function transact(mode, issue, signal) {
+    const batch = current ??= openBatch();
+    batch.users++;
     let db, cancel;
     try {
-      db = await connect();
+      db = await batch.ready;
       if (signal?.aborted) throw failure('aborted');
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, mode);
@@ -70,7 +81,10 @@
       throw failure(signal?.aborted ? 'aborted' : 'file_storage');
     } finally {
       if (cancel) signal.removeEventListener('abort', cancel);
-      db?.close();
+      if (--batch.users === 0) {
+        if (current === batch) current = null;
+        db?.close();
+      }
     }
   }
 

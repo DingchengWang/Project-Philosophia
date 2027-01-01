@@ -10,29 +10,29 @@
    waiting:['等待更新','请先完成当前编辑。已保留你的输入，空闲后会继续同步。'],
    conflict:['请核对修改','同一内容出现了不同的修改。请选择要保留的版本，其他独立修改会自动合并。'],
    rate:['稍后重试','GitHub 正在限制访问频率。应用会在允许的时间自动重试。'],
-   missing:['远端文件缺失','未找到远端测试文件。为保护已有数据，已暂停同步，不会用空日程重建。'],
+   missing:['远端文件缺失','未找到个人日程文件。为保护已有数据，已暂停同步，不会用空日程重建。'],
    integrity:['未通过验证','无法验证云端密文与这台设备的密钥。已停止读写，请保留本机数据。'],
    identity:['同步已暂停','仓库身份或路径发生变化，已停止读写。'],
    rollback:['版本需检查','远端版本较旧或版本信息不一致。已停止读写，请先导出本机备份。'],
-   public:['同步已暂停','测试仓库不再是私有仓库。已停止读写。'],
+   public:['同步已暂停','日程仓库不再是私有仓库。已停止读写。'],
    denied:['需更新授权','GitHub 未允许访问。请核对令牌期限和所选仓库，必要时在 Mac 生成新的配对码。'],
    invalid_response:['未能验证','GitHub 返回的文件或仓库信息不完整，已暂停同步。'],
    rejected:['请求被拒绝','GitHub 未接受本次写入。请保留当前数据，检查仓库和凭据后再试。'],
    retry:['连接中断','未能确认远端状态，稍后会自动重试。本机记录仍在。'],
    local:['需检查本机','未能确认本机存储状态，请先检查本机记录。'],
-   too_large:['已达测试上限','日程压缩加密后仍超出 950 KB，或设备不支持压缩。修改已在本机保留。请撤销大批改动，或先备份再减少内容。'],
+   too_large:['已达同步上限','日程压缩加密后仍超出 950 KB，或设备不支持压缩。修改已在本机保留。请撤销大批改动，或先备份再减少内容。'],
    candidate:['内容需检查','待传记录未通过校验，或本机缺少原附件。请保留备份，检查附件库和待传内容。'],
-   origin:['请从官网打开','请直接打开测试站点，或从已安装的应用图标进入。'],
+   origin:['请从原图标打开','请直接打开个人日程网址，或从已安装的应用图标进入。'],
    pair:['配对失败','配对信息无效或密码不正确。请核对配对码或 .phipair 文件。'],
    locked:['未解锁','请先在本机解锁。'],
    demo:['临时示例','演示与私有仓库隔离。关闭页面会清除本次修改。'],
-   error:['本机未保存','本次修改还在当前页面，未写入设备。请保留页面并重试或创建加密备份。'],
+   error:['本机未保存','本机尚未确认写入。请保留页面并重试保存，也可先导出加密备份。'],
    stale:['页面已过期','其他窗口已更新数据或授权。请保留草稿或备份当前副本，再重新打开。'],
    saving:['正在保存','正在把修改加密存入本机。']
  };
  const getCode=()=>S.memory?'demo':S.write==='pending'?'saving':['stale','error'].includes(S.write)?S.write:S.cloud.code;
  const cloudLabel=()=>copy[getCode()]?.[0]||'连接中';
- const cloudMessage=(code,pairing=false)=>(pairing?({offline:'无法连接 GitHub，请恢复网络后重新提交配对。',rate:'GitHub 暂时限制访问，请稍后重新提交配对。',aborted:'连接超时，请重新提交配对。'})[code]:null)||copy[code]?.[1]||'未能连接私有测试仓库。请检查网络及配对信息后重试。';
+ const cloudMessage=(code,pairing=false)=>(pairing?({offline:'无法连接 GitHub，请恢复网络后重新提交配对。',rate:'GitHub 暂时限制访问，请稍后重新提交配对。',aborted:'连接超时，请重新提交配对。'})[code]:null)||copy[code]?.[1]||'未能连接私有日程仓库。请检查网络及配对信息后重试。';
  const cloudIcon=()=>['synced','locked'].includes(getCode())?'shield':['pending','syncing','saving'].includes(getCode())?'sync':'info';
  const time=n=>n?new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'尚未确认';
  const explain=code=>cloudMessage(code)+(code==='rate'&&S.cloud.nextAt?' 下次尝试 '+time(S.cloud.nextAt)+'。':'');
@@ -41,7 +41,7 @@
    if(line){
      const preview=code==='demo',conflict=code==='conflict',normal=['synced','syncing','pending','saving'].includes(code);
      const copy=preview?'临时示例 · 离开后不保存':conflict?`有 ${S.cloud.count} 处修改需要选择`:
-         normal?'测试日程 · 仅用虚构数据':cloudLabel();
+         normal?'个人日程 · 端到端加密':cloudLabel();
      const action=conflict?'resolve-cloud':preview?'leave-example':'status';
      const btn=preview?'退出示例':conflict?'核对修改':normal?cloudLabel():'查看状态';
      const markup=`<span>${e(copy)}</span>`+button(action,`${I(conflict?'rightup':cloudIcon(),14)}${e(btn)}`,'','line-control');
@@ -79,22 +79,22 @@
        ${line('cloud-now','sync','检查更新','平时会自动同步。此操作可提前检查。')}
        ${line('renew-cloud','shield','更新授权','粘贴新配对码或选取文件，保留本机修改。')}
        ${line('archive3-backup','download','导出加密备份','可包含附件原件，不含设备授权、主密钥和草稿。')}
-       ${line('detach-cloud','rightup','解除此设备配对','仅移除此浏览器或应用中的测试日程。')}
-       <p class="help">测试仓库只保存日程和附件的密文。GitHub 仍可看到提交时间和文件大小。应用关闭时可能暂停同步。请勿填入真实资料。</p>`;
-   sheet('status','同步与设备',`<div class="info-card" id="sync-summary"><span>${I('shield',18)}<b class="sync-label"></b></span><p class="sync-info"></p><small class="sync-ref"></small></div>${actions}`,{cls:'settings-sheet',context:'Φιλοσοφία · 三端测试'});
+       ${line('detach-cloud','rightup','解除此设备配对','仅移除此浏览器或应用中的个人日程。')}
+       <p class="help">设备在本机加密后才上传。GitHub 可见提交时间和文件大小。关闭应用会暂停同步，重新打开时自动核对最新版本。</p>`;
+   sheet('status','同步与设备',`<div class="info-card" id="sync-summary"><span>${I('shield',18)}<b class="sync-label"></b></span><p class="sync-info"></p><small class="sync-ref"></small></div>${actions}`,{cls:'settings-sheet',context:'Φιλοσοφία · 个人日程'});
    paintCloud();
  }
  function describe(value,missing){
    if(missing)return '已删除';
    if(value===null)return '未填写';
    if(typeof value==='boolean')return value?'是':'否';
-   if(typeof value!=='object')return String(value)||'空白';
+   if(typeof value!=='object'){const text=String(value);return text.length>1800?text.slice(0,1800)+'…（仅显示前 1800 字）':text||'空白'}
    if(Array.isArray(value))return value.map(v=>describe(v)).join('、')||'空列表';
    if('date' in value&&('start' in value||'end' in value)&&Object.keys(value).every(k=>['date','start','end'].includes(k))){
      return [value.date,[value.start,(value.end&&value.start&&value.end<value.start?'次日 ':'')+(value.end||'')].filter(Boolean).join(' – ')].filter(Boolean).join('\n');
    }
    const names={title:'标题',note:'备注',date:'日期',start:'开始',end:'结束',done:'完成',completedOn:'完成日',completedAt:'原勾选时间',follow:'跟进',followDate:'跟进日',name:'名称',body:'内容',color:'颜色',project:'项目',urgency:'紧急程度',mode:'执行方式',rating:'评分',extra:'额外星',label:'阶段',from:'自',n:'计数',workLog:'本人用时',wake:'起床',run:'跑步',description:'说明',starred:'置顶'};
-   return Object.entries(value).filter(([k])=>k!=='id').map(([k,v])=>(names[k]||k)+'　'+describe(v)).join('\n')||'空白';
+   return Object.entries(value).filter(([k])=>!['id','key','hash','token','secret','access','iv','salt','ciphertext'].includes(k)).map(([k,v])=>(names[k]||k)+'　'+describe(v)).join('\n')||'空白';
  }
  function conflictSheet(){
    const clash=H.cloudConflicts();
@@ -164,7 +164,7 @@
        sheet('renew','更新授权',`<p class="help">在 Mac 配对工具里选「新建授权」，默认永不过期。更新后会保留本机日程、未上传的修改和本机解锁密码。</p>
        ${PhiWelcome.source()}${input('配对密码','pass','','password','required autocomplete="off"')}`,{form:'renew-form',save:'确认更新',back:'status'});
        PhiWelcome.bindSource($('#renew-form'));break;
-     case 'detach-cloud':ask('解除此设备配对？','这会移除当前应用保存的测试日程、密钥和授权。其他设备及私有仓库中的日程将保留。再次连接需要配对码或文件，以及配对密码。','detach-confirm',{label:'解除配对',warn:true,back:'status'});break;
+     case 'detach-cloud':ask('解除此设备配对？','这会移除当前应用保存的个人日程和授权。其他设备及私有仓库中的日程将保留。再次连接需要配对码或文件，以及配对密码。','detach-confirm',{label:'解除配对',warn:true,back:'status'});break;
      case 'detach-confirm':Promise.resolve().then(H.releaseDevice).catch(err=>formError(err.message));break;
      default:return false;
    }
